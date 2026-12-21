@@ -1,0 +1,13 @@
+{
+  "name": "summoner-game",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n api,web -c red,cyan \"npm run start:dev --workspace @summoner/api\" \"npm run dev --workspace @summoner/web\"",
+    "dev:web": "npm run dev --workspace @summoner/web",
+    "dev:api": "npm run start:dev --workspace @summoner/api",
+    "build": "npm run build --workspace @summoner/api && npm run build --workspace @summoner/web",
+    "format": "prettier --write ."
+  },
+  "workspaces": ["apps/web", "apps/api"],
+  "devDependencies": { "concurrently": "^9.1.2", "prettier": "^3.5.3" }
+}
