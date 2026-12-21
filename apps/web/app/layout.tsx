@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'KAMI — Summoner’s Atelier',
-  description: 'A little magic, a lot of heart. Enter your summoner’s atelier.',
+  title: 'KAMI — Thế giới linh thú',
+  description: 'Gặp gỡ những linh thú đáng yêu và viết nên câu chuyện phép màu của riêng bạn.',
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
