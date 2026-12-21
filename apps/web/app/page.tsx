@@ -21,7 +21,7 @@ export default function Home() {
   };
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#fff9ed] text-[#292344]">
+    <main className="min-h-screen overflow-hidden">
       <div className="paper-grain" aria-hidden="true" />
       <header className="site-header">
         <a className="brand" href="#home" aria-label="Kami trang chủ">
