@@ -1,0 +1,242 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { ArrowBackRounded, ArrowForwardRounded, CloseRounded, FavoriteRounded, LockRounded } from '@mui/icons-material';
+import SummonCharacter, { buildCharacter, type CharacterKind } from './SummonCharacter';
+
+type MatchMode = 'ai' | 'training';
+type MapKind = 'forest' | 'city';
+type Difficulty = 'easy' | 'normal' | 'locked';
+type MatchStep = 'mode' | 'arena' | 'characters' | 'fight';
+
+const characterInfo: Record<CharacterKind, { name: string; title: string; color: string; emoji: string }> = {
+  naruto: { name: 'Naruto', title: 'Nhẫn giả Lá', color: '#f59b2a', emoji: '🍥' },
+  goku: { name: 'Songoku', title: 'Chiến binh Saiyan', color: '#5d8cff', emoji: '☄️' },
+};
+
+function makeFighter(kind: CharacterKind, isOpponent = false) {
+  const group = new THREE.Group();
+  const avatar = buildCharacter(kind);
+  avatar.scale.multiplyScalar(1.48);
+  avatar.position.y = 1.04;
+  group.add(avatar);
+  group.userData.opponent = isOpponent;
+  return group;
+}
+
+function addForest(scene: THREE.Scene) {
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#69472f', roughness: 1 });
+  const leafMats = ['#35684a', '#427d50', '#5c9553'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }));
+  const rockMat = new THREE.MeshStandardMaterial({ color: '#6e756b', roughness: 1, flatShading: true });
+  for (let i = 0; i < 38; i++) {
+    const angle = i / 38 * Math.PI * 2; const radius = 14 + (i % 3) * 2.4;
+    const x = Math.cos(angle) * radius; const z = Math.sin(angle) * radius;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.23, .38, 3.2 + (i % 4) * .35, 7), trunkMat);
+    trunk.position.set(x, 1.55, z); trunk.castShadow = true; scene.add(trunk);
+    for (let crown = 0; crown < 3; crown++) {
+      const treeTop = new THREE.Mesh(new THREE.ConeGeometry(1.05 - crown * .09, 2.4, 7), leafMats[(i + crown) % leafMats.length]);
+      treeTop.position.set(x, 3.1 + crown * .88, z); treeTop.castShadow = true; scene.add(treeTop);
+    }
+    if (i % 2 === 0) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(.55 + (i % 3) * .13, 0), rockMat);
+      rock.position.set(x + Math.sin(angle) * 1.8, .32, z - Math.cos(angle) * 1.8); rock.rotation.set(.2, i, .4); scene.add(rock);
+    }
+  }
+  const grass = new THREE.MeshStandardMaterial({ color: '#93b76c', roughness: 1 });
+  for (let i = 0; i < 90; i++) {
+    const x = ((i * 47) % 240) / 10 - 12; const z = ((i * 73) % 240) / 10 - 12;
+    if (Math.hypot(x, z) < 7) continue;
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(.05, .35, 4), grass);
+    blade.position.set(x, .15, z); blade.rotation.z = (i % 5 - 2) * .11; scene.add(blade);
+  }
+}
+
+function addCity(scene: THREE.Scene) {
+  const materials = ['#667586', '#a77667', '#526b79', '#b48f67', '#817e91'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: .95, flatShading: true }));
+  const windowMat = new THREE.MeshStandardMaterial({ color: '#ffd889', emissive: '#6b4c22', emissiveIntensity: .35 });
+  for (let i = 0; i < 34; i++) {
+    const angle = i / 34 * Math.PI * 2; const radius = 17 + (i % 3) * 2;
+    const height = 5 + (i % 5) * 1.2; const width = 2.5 + (i % 2) * .7;
+    const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, 2.4), materials[i % materials.length]);
+    building.position.set(Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius); building.rotation.y = -angle + Math.PI / 2; building.castShadow = true; scene.add(building);
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(width * .67, .16, .035), windowMat);
+    windows.position.set(building.position.x, .7 + (i % 3) * .6, building.position.z + Math.sin(angle) * 1.23); windows.rotation.y = building.rotation.y; scene.add(windows);
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(width * .75, .22, .65), new THREE.MeshStandardMaterial({ color: i % 2 ? '#e1ac56' : '#cf6871' }));
+    awning.position.set(building.position.x, .48, building.position.z + Math.sin(angle) * 1.2); awning.rotation.y = building.rotation.y; scene.add(awning);
+  }
+  const lampMat = new THREE.MeshStandardMaterial({ color: '#303b50', roughness: .6 });
+  const glowMat = new THREE.MeshStandardMaterial({ color: '#ffdc92', emissive: '#f5a64e', emissiveIntensity: 1.2 });
+  for (let i = 0; i < 10; i++) {
+    const angle = i / 10 * Math.PI * 2; const x = Math.cos(angle) * 10; const z = Math.sin(angle) * 10;
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.07, .1, 2.8, 7), lampMat); pole.position.set(x, 1.4, z); scene.add(pole);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(.19, 8, 6), glowMat); bulb.position.set(x, 2.85, z); scene.add(bulb);
+  }
+}
+
+function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }: {
+  map: MapKind; mode: MatchMode; difficulty: Exclude<Difficulty, 'locked'>; playerKind: CharacterKind; aiKind: CharacterKind; onExit: () => void; onRestart: () => void;
+}) {
+  const mount = useRef<HTMLDivElement>(null);
+  const game = useRef({ playerHp: 100, aiHp: 100, winner: '' });
+  const [health, setHealth] = useState({ player: 100, ai: 100 });
+  const [winner, setWinner] = useState('');
+  const [locked, setLocked] = useState(false);
+
+  useEffect(() => {
+    const host = mount.current; if (!host) return;
+    const scene = new THREE.Scene();
+    const palette = map === 'forest'
+      ? { sky: '#a9d5b9', fog: '#a9d5b9', ground: '#789e59', ambient: '#dff6dc', key: '#fff1cb' }
+      : { sky: '#c0d2df', fog: '#c0d2df', ground: '#777c83', ambient: '#e2edff', key: '#ffe0bb' };
+    scene.background = new THREE.Color(palette.sky); scene.fog = new THREE.Fog(palette.fog, 26, 58);
+    const camera = new THREE.PerspectiveCamera(58, 1, .1, 100); camera.position.set(0, 4, -7);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.8)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace; host.appendChild(renderer.domElement);
+    scene.add(new THREE.HemisphereLight(palette.ambient, map === 'forest' ? '#34432e' : '#3a4050', 2.05));
+    const sun = new THREE.DirectionalLight(palette.key, 3.1); sun.position.set(-8, 15, -3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshStandardMaterial({ color: palette.ground, roughness: .96 }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+    const arenaRing = new THREE.Mesh(new THREE.RingGeometry(7.8, 8.05, 64), new THREE.MeshBasicMaterial({ color: map === 'forest' ? '#d7c884' : '#d1b18a', side: THREE.DoubleSide, transparent: true, opacity: .76 }));
+    arenaRing.rotation.x = -Math.PI / 2; arenaRing.position.y = .025; scene.add(arenaRing);
+    if (map === 'forest') addForest(scene); else addCity(scene);
+
+    const player = makeFighter(playerKind); player.position.set(0, 0, -2); scene.add(player);
+    const opponent = makeFighter(aiKind, true); opponent.position.set(0, 0, 7); scene.add(opponent);
+    const playerAura = new THREE.Mesh(new THREE.CircleGeometry(.75, 24), new THREE.MeshBasicMaterial({ color: '#76dcff', transparent: true, opacity: .35, side: THREE.DoubleSide }));
+    playerAura.rotation.x = -Math.PI / 2; playerAura.position.y = .04; player.add(playerAura);
+    const aiAura = new THREE.Mesh(new THREE.CircleGeometry(.75, 24), new THREE.MeshBasicMaterial({ color: '#ff6770', transparent: true, opacity: .32, side: THREE.DoubleSide }));
+    aiAura.rotation.x = -Math.PI / 2; aiAura.position.y = .04; opponent.add(aiAura);
+    const keys = new Set<string>(); const clock = new THREE.Clock();
+    let yaw = 0; let pitch = .12; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let publishAt = 0; let animationId = 0;
+    const stats = difficulty === 'easy' ? { speed: 2.25, damage: 12, cooldown: 1.35 } : { speed: 3.05, damage: 18, cooldown: .95 };
+    const resize = () => { const width = host.clientWidth || innerWidth; const height = host.clientHeight || innerHeight; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
+    const observer = new ResizeObserver(resize); observer.observe(host); resize();
+    const setPointer = () => setLocked(document.pointerLockElement === renderer.domElement);
+    const onPointerMove = (event: MouseEvent) => {
+      if (document.pointerLockElement !== renderer.domElement || game.current.winner) return;
+      yaw += event.movementX * .0028; pitch = THREE.MathUtils.clamp(pitch + event.movementY * .0018, -.06, .52);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
+      keys.add(event.code.toLowerCase());
+      if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = 6.1;
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = .19; dashCooldown = 1.15; } }
+    };
+    const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code.toLowerCase());
+    const attack = () => {
+      if (game.current.winner || attackCooldown > 0) return;
+      attackCooldown = .48; attackFlash = .19;
+      const distance = player.position.distanceTo(opponent.position);
+      const toward = opponent.position.clone().sub(player.position); toward.y = 0;
+      const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      if (distance < 4.2 && toward.normalize().dot(forward) > -.15) {
+        game.current.aiHp = Math.max(0, game.current.aiHp - 24);
+        if (game.current.aiHp <= 0) { game.current.winner = 'Bạn thắng!'; setWinner('Bạn thắng!'); document.exitPointerLock?.(); }
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
+      attack();
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerlockchange', setPointer); document.addEventListener('mousemove', onPointerMove);
+    const onBlur = () => keys.clear();
+    window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
+    const onExitPointer = () => { if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.(); };
+    const animate = () => {
+      const dt = Math.min(clock.getDelta(), .04); const now = performance.now();
+      attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); dashTime = Math.max(0, dashTime - dt); attackFlash = Math.max(0, attackFlash - dt);
+      if (!game.current.winner) {
+        const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw); const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw);
+        let moveX = 0, moveZ = 0;
+        if (keys.has('keyw') || keys.has('arrowup')) { moveX += forwardX; moveZ += forwardZ; }
+        if (keys.has('keys') || keys.has('arrowdown')) { moveX -= forwardX; moveZ -= forwardZ; }
+        if (keys.has('keyd') || keys.has('arrowright')) { moveX += rightX; moveZ += rightZ; }
+        if (keys.has('keya') || keys.has('arrowleft')) { moveX -= rightX; moveZ -= rightZ; }
+        const moving = Math.hypot(moveX, moveZ) > .01;
+        if (moving) { const length = Math.hypot(moveX, moveZ); const speed = dashTime > 0 ? 17 : 5.5; player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt; }
+        player.position.x = THREE.MathUtils.clamp(player.position.x, -24, 24); player.position.z = THREE.MathUtils.clamp(player.position.z, -24, 24);
+        player.rotation.y = yaw;
+        if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= 15 * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
+        playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
+        opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
+        const delta = player.position.clone().sub(opponent.position); delta.y = 0; const distance = delta.length();
+        const aiSpeed = mode === 'training' ? stats.speed * .62 : stats.speed;
+        if (distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(aiSpeed * dt)); }
+        else if (mode === 'ai' && aiAttackCooldown <= 0) {
+          aiAttackCooldown = stats.cooldown;
+          game.current.playerHp = Math.max(0, game.current.playerHp - stats.damage);
+          if (game.current.playerHp <= 0) { game.current.winner = 'Bạn đã thua'; setWinner('Bạn đã thua'); onExitPointer(); }
+        }
+      }
+      const distance = 6.4; const height = 2.15 + pitch * 2;
+      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.3, player.position.y + 1.25, player.position.z + Math.cos(yaw) * 1.3);
+      camera.position.set(player.position.x - Math.sin(yaw) * distance, player.position.y + height, player.position.z - Math.cos(yaw) * distance); camera.lookAt(target);
+      const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
+      opponent.position.y = Math.sin(now * .0022) * .025;
+      renderer.render(scene, camera);
+      if (now > publishAt) { publishAt = now + 90; setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
+      animationId = requestAnimationFrame(animate);
+    };
+    animate();
+    return () => {
+      cancelAnimationFrame(animationId); observer.disconnect(); renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerlockchange', setPointer); document.removeEventListener('mousemove', onPointerMove);
+      window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); onExitPointer();
+      const geometries = new Set<THREE.BufferGeometry>(); const materials = new Set<THREE.Material>(); const textures = new Set<THREE.Texture>();
+      scene.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        geometries.add(object.geometry);
+        const mats = Array.isArray(object.material) ? object.material : [object.material];
+        mats.forEach((mat) => { materials.add(mat); const textured = mat as THREE.Material & { map?: THREE.Texture; gradientMap?: THREE.Texture }; if (textured.map) textures.add(textured.map); if (textured.gradientMap) textures.add(textured.gradientMap); });
+      });
+      geometries.forEach((geometry) => geometry.dispose()); materials.forEach((material) => material.dispose()); textures.forEach((texture) => texture.dispose());
+      renderer.dispose(); renderer.domElement.remove();
+    };
+  }, [map, mode, difficulty, playerKind, aiKind]);
+
+  return <div className="arena-shell">
+    <div className="arena-canvas" ref={mount} />
+    <div className="arena-topline"><button className="arena-exit" onClick={onExit}><CloseRounded /> <span>Thoát trận</span></button><div className="arena-location"><b>{map === 'forest' ? 'RỪNG CỔ THỤ' : 'PHỐ CỔ KAMI'}</b><small>{mode === 'training' ? 'PHÒNG TEST CHIÊU THỨC' : `ĐẤU VỚI AI · ${difficulty === 'easy' ? 'DỄ' : 'THƯỜNG'}`}</small></div><div className="arena-pause-label">✦ TRẬN ĐẤU</div></div>
+    <div className="arena-hud">
+      <div className="arena-health-card"><div className="arena-health-heading"><span className="arena-avatar">{characterInfo[playerKind].emoji}</span><span><b>BẠN · {characterInfo[playerKind].name}</b><small>{characterInfo[playerKind].title}</small></span><strong>{health.player}</strong></div><div className="health-track"><span className="health-fill player-health" style={{ width: `${health.player}%` }} /></div></div>
+      <div className="arena-vs">VS</div>
+      <div className="arena-health-card opponent-health-card"><div className="arena-health-heading"><span className="arena-avatar opponent-avatar">{characterInfo[aiKind].emoji}</span><span><b>{mode === 'training' ? 'HÌNH NỘM' : 'ĐỐI THỦ'} · {characterInfo[aiKind].name}</b><small>{mode === 'training' ? 'Mục tiêu luyện chiêu' : `AI · ${difficulty === 'easy' ? 'Dễ' : 'Thường'}`}</small></span><strong>{health.ai}</strong></div><div className="health-track"><span className="health-fill enemy-health" style={{ width: `${health.ai}%` }} /></div></div>
+    </div>
+    <div className="arena-controls"><span><b>W A S D</b> Di chuyển</span><span><b>CHUỘT</b> Xoay hướng</span><span><b>CLICK</b> Đánh thường</span><span><b>SPACE</b> Nhảy</span><span><b>SHIFT</b> Lướt</span><em>{locked ? 'Chuột đã điều khiển camera' : 'Click vào đấu trường để điều khiển camera'}</em></div>
+    <div className="arena-crosshair" aria-hidden="true">+</div>
+    {winner && <div className="arena-result"><div className="result-panel"><span className="result-spark">✦</span><small>TRẬN ĐẤU KẾT THÚC</small><h2>{winner}</h2><p>{winner.includes('thắng') ? 'Bạn đã hạ đối thủ trong trận đấu này.' : 'Hãy chỉnh lại chiến thuật rồi thử thêm lần nữa.'}</p><div><button onClick={onExit}>Về sảnh</button><button className="result-primary" onClick={onRestart}>Chơi tiếp</button></div></div></div>}
+  </div>;
+}
+
+export default function MatchExperience({ onExit }: { onExit: () => void }) {
+  const [step, setStep] = useState<MatchStep>('mode');
+  const [round, setRound] = useState(0);
+  const [mode, setMode] = useState<MatchMode>('ai');
+  const [map, setMap] = useState<MapKind>('forest');
+  const [difficulty, setDifficulty] = useState<Difficulty>('easy');
+  const [playerKind, setPlayerKind] = useState<CharacterKind>('naruto');
+  const [aiKind, setAiKind] = useState<CharacterKind>('goku');
+  const start = () => { if (difficulty !== 'locked') setStep('fight'); };
+  if (step === 'fight') return <Arena key={round} map={map} mode={mode} difficulty={difficulty as 'easy' | 'normal'} playerKind={playerKind} aiKind={aiKind} onExit={onExit} onRestart={() => setRound((value) => value + 1)} />;
+  return <div className="match-setup">
+    <div className="setup-backdrop" />
+    <header className="setup-header"><button className="setup-exit" onClick={onExit} aria-label="Về sảnh"><CloseRounded /></button><div><small>KAMI · CHUẨN BỊ VÀO TRẬN</small><b>{step === 'mode' ? 'Chọn chế độ' : step === 'arena' ? 'Chọn chiến trường' : 'Chọn nhân vật'}</b></div><span className="setup-brand">✦ KAMI</span></header>
+    <main className="setup-content">
+      <div className="setup-stepper"><span className={step === 'mode' ? 'active' : 'done'}>01 <b>CHẾ ĐỘ</b></span><i /><span className={step === 'arena' ? 'active' : step === 'characters' ? 'done' : ''}>02 <b>CHIẾN TRƯỜNG</b></span><i /><span className={step === 'characters' ? 'active' : ''}>03 <b>ĐỘI HÌNH</b></span></div>
+      {step === 'mode' && <section className="mode-selection"><div className="setup-eyebrow">CHỌN CÁCH BẠN MUỐN CHƠI</div><h1>Bắt đầu <em>phiêu lưu</em></h1><p>Chọn chế độ để thiết lập trận đấu của bạn.</p><div className="mode-cards">
+        <button className={`mode-card mode-ai ${mode === 'ai' ? 'selected' : ''}`} onClick={() => setMode('ai')}><span className="mode-art mode-art-ai"><span className="mode-orbit">✧</span><span className="mode-avatar avatar-orange">🍥</span><b className="mode-vs">VS</b><span className="mode-avatar avatar-blue">☄️</span></span><span className="mode-copy"><small>THỬ THÁCH BẢN THÂN</small><b>Chơi với AI</b><em>Đấu 1 đấu 1, hạ gục đối thủ để giành chiến thắng.</em></span><span className="mode-check">{mode === 'ai' ? '✓' : '○'}</span></button>
+        <button className={`mode-card mode-training ${mode === 'training' ? 'selected' : ''}`} onClick={() => setMode('training')}><span className="mode-art mode-art-training"><span className="training-target">◎</span><span className="training-spark">✦</span><span className="training-tag">LUYỆN TẬP</span></span><span className="mode-copy"><small>LUYỆN CHIÊU TỰ DO</small><b>Test chiêu thức</b><em>Thử đánh, di chuyển và luyện thao tác trong đấu trường.</em></span><span className="mode-check">{mode === 'training' ? '✓' : '○'}</span></button>
+      </div><button className="setup-primary" onClick={() => setStep('arena')}>Tiếp tục <ArrowForwardRounded /></button></section>}
+      {step === 'arena' && <section className="arena-selection"><div className="setup-eyebrow">CHIẾN TRƯỜNG & ĐỐI THỦ</div><h1>Chọn nơi <em>giao chiến</em></h1><p>Chọn bản đồ và thiết lập độ khó của AI.</p><div className="map-cards">
+        <button className={`map-card forest-map ${map === 'forest' ? 'selected' : ''}`} onClick={() => setMap('forest')}><span className="map-illustration forest-illustration"><i className="map-sun">☼</i><i className="map-tree tree-one">♠</i><i className="map-tree tree-two">♠</i><i className="map-tree tree-three">♠</i><i className="map-path" /></span><span className="map-label"><b>Rừng cổ thụ</b><small>Ánh nắng len qua tán cây</small></span><span className="map-radio">{map === 'forest' ? '✓' : ''}</span></button>
+        <button className={`map-card city-map ${map === 'city' ? 'selected' : ''}`} onClick={() => setMap('city')}><span className="map-illustration city-illustration"><i className="city-building building-one"/><i className="city-building building-two"/><i className="city-building building-three"/><i className="city-lamp">✦</i><i className="city-road" /></span><span className="map-label"><b>Phố cổ Kami</b><small>Đấu trường giữa lòng thành phố</small></span><span className="map-radio">{map === 'city' ? '✓' : ''}</span></button>
+      </div><div className="difficulty-block"><div><b>Độ khó AI</b><small>Chọn thử thách phù hợp</small></div><div className="difficulty-options"><button className={difficulty === 'easy' ? 'selected' : ''} onClick={() => setDifficulty('easy')}><span>🌱</span><b>Dễ</b><small>AI thư thả</small></button><button className={difficulty === 'normal' ? 'selected' : ''} onClick={() => setDifficulty('normal')}><span>⚔️</span><b>Thường</b><small>Đối thủ cân bằng</small></button><button className="difficulty-locked" disabled><span><LockRounded /></span><b>Khó</b><small>Sắp mở khóa</small></button></div></div><div className="setup-actions"><button className="setup-secondary" onClick={() => setStep('mode')}><ArrowBackRounded /> Quay lại</button><button className="setup-primary" onClick={() => setStep('characters')}>Chọn nhân vật <ArrowForwardRounded /></button></div></section>}
+      {step === 'characters' && <section className="character-selection"><div className="setup-eyebrow">TRƯỚC GIỜ XUẤT PHÁT</div><h1>Sắp xếp <em>đội hình</em></h1><p>Chọn nhân vật của bạn và đối thủ AI.</p><div className="character-picks"><div className="character-pick"><div className="pick-title"><span className="pick-number">01</span><span><small>NHÂN VẬT CỦA BẠN</small><b>Nhà triệu hồi</b></span></div><div className="pick-options">{(['naruto', 'goku'] as CharacterKind[]).map((kind) => <button key={kind} className={`pick-card ${playerKind === kind ? 'selected' : ''}`} onClick={() => setPlayerKind(kind)}><span className="pick-glow" /><SummonCharacter kind={kind} /><b>{characterInfo[kind].name}</b><small>{characterInfo[kind].title}</small><i>{playerKind === kind ? '✓ ĐÃ CHỌN' : 'CHỌN'}</i></button>)}</div></div><div className="character-pick"><div className="pick-title"><span className="pick-number opponent-number">02</span><span><small>NHÂN VẬT ĐỐI THỦ</small><b>{mode === 'training' ? 'Hình nộm luyện tập' : 'Đội hình AI'}</b></span></div><div className="pick-options">{(['naruto', 'goku'] as CharacterKind[]).map((kind) => <button key={kind} className={`pick-card opponent-pick ${aiKind === kind ? 'selected' : ''}`} onClick={() => setAiKind(kind)}><span className="pick-glow" /><SummonCharacter kind={kind} /><b>{characterInfo[kind].name}</b><small>{characterInfo[kind].title}</small><i>{aiKind === kind ? '✓ ĐÃ CHỌN' : 'CHỌN'}</i></button>)}</div></div></div><div className="setup-actions"><button className="setup-secondary" onClick={() => setStep('arena')}><ArrowBackRounded /> Quay lại</button><button className="setup-primary launch-button" onClick={start}>Vào trận <ArrowForwardRounded /></button></div></section>}
+    </main>
+    <footer className="setup-footer"><span>✧ {map === 'forest' ? 'RỪNG CỔ THỤ' : 'PHỐ CỔ KAMI'}</span><span>01 ĐẤU 01 · {difficulty === 'easy' ? 'AI DỄ' : difficulty === 'normal' ? 'AI THƯỜNG' : 'AI KHÓ'}</span><span>HÃY SẴN SÀNG!</span></footer>
+  </div>;
+}

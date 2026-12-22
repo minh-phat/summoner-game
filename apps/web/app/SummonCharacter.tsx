@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
-type CharacterKind = 'naruto' | 'goku';
+export type CharacterKind = 'naruto' | 'goku';
 
 function createToonGradient() {
   const canvas = document.createElement('canvas');
@@ -178,7 +178,7 @@ function makeEye(lean: number, x: number) {
   return group;
 }
 
-function buildCharacter(kind: CharacterKind) {
+export function buildCharacter(kind: CharacterKind) {
   if (kind === 'naruto') return buildNarutoCountryball();
   if (kind === 'goku') return buildGokuCountryball();
   const root = new THREE.Group();

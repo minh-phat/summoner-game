@@ -6,20 +6,23 @@ import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import { ArrowForwardRounded, AutoAwesomeRounded, CloseRounded, LocalMallRounded, MenuRounded } from '@mui/icons-material';
 import SummonCharacter from './SummonCharacter';
+import MatchExperience from './MatchExperience';
 
 const creatures = [
   { name: 'Naruto', type: 'Nhẫn giả Lá', kind: 'naruto' as const, color: 'gold', rarity: 'HIẾM', level: 12, power: 980 },
   { name: 'Songoku', type: 'Chiến binh Saiyan', kind: 'goku' as const, color: 'rose', rarity: 'HIẾM', level: 12, power: 1_080 },
 ];
 
-type Panel = 'play' | 'shop' | 'summon' | 'account' | 'info' | null;
+type Panel = 'shop' | 'summon' | 'account' | 'info' | null;
 
 export default function Home() {
   const [panel, setPanel] = useState<Panel>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
+  const [matchOpen, setMatchOpen] = useState(false);
 
   const open = (next: Panel) => { setMenuOpen(false); setNotice(''); setPanel(next); };
+  const openPlay = () => { setMenuOpen(false); setPanel(null); setMatchOpen(true); };
   const comingSoon = (message: string) => { setNotice(message); setPanel('info'); };
 
   return (
@@ -47,9 +50,9 @@ export default function Home() {
         </div>
 
         <nav className={`game-bottom-nav ${menuOpen ? 'bottom-nav-open' : ''}`} aria-label="Điều hướng game">
-          <button onClick={() => open('play')}><span>⌂</span><b>SẢNH</b></button><button onClick={() => open('play')}><span>▣</span><b>NHIỆM VỤ</b></button><button onClick={() => open('summon')}><span>✥</span><b>TRIỆU HỒI</b></button><button onClick={() => open('account')}><span>♙</span><b>NHÂN VẬT</b></button>
+          <button onClick={openPlay}><span>⌂</span><b>SẢNH</b></button><button onClick={openPlay}><span>▣</span><b>NHIỆM VỤ</b></button><button onClick={() => open('summon')}><span>✥</span><b>TRIỆU HỒI</b></button><button onClick={() => open('account')}><span>♙</span><b>NHÂN VẬT</b></button>
           <div className="bottom-spacer" />
-          <button className="game-play-button" onClick={() => open('play')}><small>ĐỘI HÌNH 2,550 POWER</small><b>VÀO TRẬN!</b><span>CHỌN CHẾ ĐỘ CHƠI <ArrowForwardRounded /></span></button>
+          <button className="game-play-button" onClick={openPlay}><small>ĐỘI HÌNH 2,550 POWER</small><b>VÀO TRẬN!</b><span>CHỌN CHẾ ĐỘ CHƠI <ArrowForwardRounded /></span></button>
         </nav>
       </section>
 
@@ -58,7 +61,6 @@ export default function Home() {
       <Dialog open={panel !== null} onClose={() => setPanel(null)} maxWidth="sm" fullWidth PaperProps={{ className: 'kami-dialog' }}>
         <button className="dialog-close" onClick={() => setPanel(null)} aria-label="Đóng"><CloseRounded /></button>
         <DialogContent className="dialog-content">
-          {panel === 'play' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">CHUYẾN PHIÊU LƯU TIẾP THEO</div><h2>Đường chân trời<br /><em>đang chờ bạn!</em></h2><p>Đội của bạn đã sẵn sàng. Hãy tiếp tục hành trình khám phá thế giới Kami.</p><Button className="play-button dialog-action" onClick={() => comingSoon('Chế độ chơi sẽ sớm được mở.')} endIcon={<ArrowForwardRounded />}>Vào màn chơi</Button></>}
           {panel === 'shop' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">GÓC MUA SẮM KAMI</div><h2>Shop <em>nhà mình.</em></h2><p>Số dư hiện tại: <b>12,480 vàng</b> · <b>320 đá phép</b></p><div className="shop-placeholder"><span>🛍️</span><b>Cửa hàng đang chuẩn bị</b><small>Vật phẩm và gói quà sẽ sớm được cập nhật.</small></div></>}
           {panel === 'summon' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">CÁNH CỬA TRIỆU HỒI</div><h2>Ai sẽ là người<br /><em>bạn tiếp theo?</em></h2><p>Bạn đang có <b>320 đá phép</b>. Những cuộc gặp gỡ mới đang chờ phía trước.</p><div className="summon-preview"><span>🌟</span><span>🐣</span><span>🌙</span></div><Button className="play-button dialog-action" onClick={() => comingSoon('Tính năng triệu hồi sẽ sớm được mở.')} startIcon={<AutoAwesomeRounded />}>Triệu hồi ngay</Button></>}
           {panel === 'account' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">HỒ SƠ NHÀ TRIỆU HỒI</div><h2>Xin chào, <em>Minh Anh!</em></h2><div className="account-dialog-avatar">🧑🏻‍🚀</div><div className="account-details"><span>Tên tài khoản<b>Minh Anh</b></span><span>Cấp độ<b>12</b></span><span>Ngày tham gia<b>12/06/2025</b></span><span>Mã người chơi<b>KAMI-02481</b></span></div></>}
@@ -66,6 +68,7 @@ export default function Home() {
           {notice && <div className="dialog-notice" role="status">✦ {notice}</div>}
         </DialogContent>
       </Dialog>
+      {matchOpen && <MatchExperience onExit={() => setMatchOpen(false)} />}
     </main>
   );
 }
