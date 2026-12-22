@@ -25,6 +25,53 @@ function makeFighter(kind: CharacterKind, isOpponent = false) {
   return group;
 }
 
+type PunchStyle = 'straight' | 'hook' | 'uppercut';
+type PunchSwing = { arm: THREE.Group; side: number; style: PunchStyle; startedAt: number };
+
+function makeOutlinedSphere(radius: number, material: THREE.Material, outlineScale = 1.1) {
+  const group = new THREE.Group();
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), new THREE.MeshBasicMaterial({ color: '#171321', side: THREE.BackSide }));
+  shell.scale.setScalar(outlineScale);
+  const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 16, 12), material);
+  group.add(shell, sphere);
+  return group;
+}
+
+function makePunchArm(kind: CharacterKind) {
+  const arm = new THREE.Group();
+  const gloveColor = kind === 'naruto' ? '#ffc650' : '#65baff';
+  const sleeveColor = kind === 'naruto' ? '#e96525' : '#2456ac';
+  const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(.16, .55, 4, 8), new THREE.MeshToonMaterial({ color: sleeveColor }));
+  sleeve.rotation.x = Math.PI / 2; sleeve.position.z = .48; sleeve.castShadow = true; arm.add(sleeve);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(.22, .19, .2, 10), new THREE.MeshToonMaterial({ color: kind === 'naruto' ? '#292b40' : '#182c63' }));
+  cuff.rotation.x = Math.PI / 2; cuff.position.z = .12; cuff.castShadow = true; arm.add(cuff);
+  const fist = makeOutlinedSphere(.34, new THREE.MeshToonMaterial({ color: gloveColor }));
+  fist.position.set(0, 0, 1.02); fist.scale.set(.98, .86, 1.08); arm.add(fist);
+  const knuckleMat = new THREE.MeshToonMaterial({ color: kind === 'naruto' ? '#ffe08a' : '#b1e7ff' });
+  for (let i = 0; i < 4; i++) {
+    const knuckle = makeOutlinedSphere(.115, knuckleMat, 1.07);
+    knuckle.position.set((i - 1.5) * .145, .105, 1.265); arm.add(knuckle);
+  }
+  const thumb = makeOutlinedSphere(.15, new THREE.MeshToonMaterial({ color: gloveColor }), 1.08);
+  thumb.position.set(.27, -.13, 1.04); thumb.rotation.z = -.45; arm.add(thumb);
+  arm.visible = false;
+  return arm;
+}
+
+type CombatEffect = { root: THREE.Group; startedAt: number; duration: number; kind: 'impact' | 'slash'; materials: THREE.Material[] };
+
+function makeDamageSprite(damage: number) {
+  const canvas = document.createElement('canvas'); canvas.width = 256; canvas.height = 128;
+  const context = canvas.getContext('2d')!;
+  context.font = '900 72px system-ui, sans-serif'; context.textAlign = 'center'; context.textBaseline = 'middle';
+  context.lineWidth = 12; context.strokeStyle = '#181321'; context.strokeText(`-${damage}`, 128, 66);
+  context.fillStyle = '#fff4c5'; context.shadowColor = '#ff643f'; context.shadowBlur = 20; context.fillText(`-${damage}`, 128, 66);
+  const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(material); sprite.scale.set(1.1, .55, 1); sprite.position.set(0, .75, .12);
+  return { sprite, material };
+}
+
 function addForest(scene: THREE.Scene) {
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#69472f', roughness: 1 });
   const leafMats = ['#35684a', '#427d50', '#5c9553'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }));
@@ -108,15 +155,62 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     playerAura.rotation.x = -Math.PI / 2; playerAura.position.y = .04; player.add(playerAura);
     const aiAura = new THREE.Mesh(new THREE.CircleGeometry(.75, 24), new THREE.MeshBasicMaterial({ color: '#ff6770', transparent: true, opacity: .32, side: THREE.DoubleSide }));
     aiAura.rotation.x = -Math.PI / 2; aiAura.position.y = .04; opponent.add(aiAura);
+    const playerArms = [-1, 1].map(() => makePunchArm(playerKind)); playerArms.forEach((arm) => player.add(arm));
+    const opponentArms = [-1, 1].map(() => makePunchArm(aiKind)); opponentArms.forEach((arm) => opponent.add(arm));
+    const makeHitFlash = (fighter: THREE.Group) => {
+      const material = new THREE.MeshBasicMaterial({ color: '#fff2ca', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+      const flash = new THREE.Mesh(new THREE.SphereGeometry(1.08, 16, 12), material);
+      flash.position.y = 1.04; flash.scale.set(1, 1.2, 1); flash.renderOrder = 4; fighter.add(flash);
+      return material;
+    };
+    const playerFlash = makeHitFlash(player); const opponentFlash = makeHitFlash(opponent);
     const keys = new Set<string>(); const clock = new THREE.Clock();
-    let yaw = 0; let pitch = .12; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let publishAt = 0; let animationId = 0;
+    let yaw = 0; let pitch = .34; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let playerHitReact = 0; let opponentHitReact = 0; let punchSequence = 0; let aiPunchSequence = 0; let publishAt = 0; let animationId = 0;
+    const swings: PunchSwing[] = []; const effects: CombatEffect[] = [];
     const stats = difficulty === 'easy' ? { speed: 2.8, damage: 12, cooldown: 1.35 } : { speed: 3.7, damage: 18, cooldown: .95 };
+    const makeSwing = (arms: THREE.Group[], sequence: number, startedAt: number) => {
+      const sideIndex = sequence % 2; const side = sideIndex === 0 ? -1 : 1;
+      const arm = arms[sideIndex];
+      arms.forEach((entry) => { entry.visible = false; });
+      arm.visible = true;
+      swings.push({ arm, side, style: (['straight', 'hook', 'uppercut'] as PunchStyle[])[sequence % 3], startedAt });
+    };
+    const spawnSlash = (now: number, color: string, facing: number, origin: THREE.Vector3) => {
+      const root = new THREE.Group(); root.position.copy(origin); root.rotation.y = facing;
+      const material = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .95, depthWrite: false, side: THREE.DoubleSide });
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(.56, .045, 6, 28, Math.PI * 1.38), material);
+      arc.rotation.z = -.28; root.add(arc); scene.add(root);
+      effects.push({ root, startedAt: now, duration: 260, kind: 'slash', materials: [material] });
+    };
+    const spawnImpact = (now: number, position: THREE.Vector3, direction: THREE.Vector3, color: string, damage: number) => {
+      const root = new THREE.Group(); root.position.copy(position);
+      const facing = direction.clone().normalize();
+      root.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), facing);
+      const materials: THREE.Material[] = [];
+      const addRing = (radius: number, tube: number, tint: string, twist: number) => {
+        const material = new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity: 1, depthWrite: false, side: THREE.DoubleSide }); materials.push(material);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 8, 32), material); ring.rotation.z = twist; ring.userData.effectPart = 'ring'; root.add(ring);
+      };
+      addRing(.44, .055, '#fff4d1', 0); addRing(.64, .025, color, .42);
+      const coreMaterial = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .92, depthWrite: false }); materials.push(coreMaterial);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(.34, 12, 10), coreMaterial); core.userData.effectPart = 'core'; root.add(core);
+      for (let i = 0; i < 9; i++) {
+        const angle = i / 9 * Math.PI * 2; const material = new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? '#fff6d2' : color, transparent: true, opacity: 1, depthWrite: false }); materials.push(material);
+        const spark = new THREE.Mesh(new THREE.ConeGeometry(.055, .28 + (i % 3) * .055, 5), material);
+        spark.position.set(Math.cos(angle) * .18, Math.sin(angle) * .18, (i % 2) * .04); spark.rotation.z = angle - Math.PI / 2;
+        spark.userData.effectPart = 'spark'; spark.userData.velocity = new THREE.Vector3(Math.cos(angle) * (1.5 + (i % 3) * .35), Math.sin(angle) * (1.5 + (i % 3) * .35), (i % 2 ? 1 : -1) * .35);
+        root.add(spark);
+      }
+      const damageLabel = makeDamageSprite(damage); damageLabel.sprite.userData.effectPart = 'damage'; root.add(damageLabel.sprite); materials.push(damageLabel.material);
+      scene.add(root); effects.push({ root, startedAt: now, duration: 430, kind: 'impact', materials });
+    };
     const resize = () => { const width = host.clientWidth || innerWidth; const height = host.clientHeight || innerHeight; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
     const setPointer = () => setLocked(document.pointerLockElement === renderer.domElement);
     const onPointerMove = (event: MouseEvent) => {
       if (document.pointerLockElement !== renderer.domElement || game.current.winner) return;
-      yaw += event.movementX * .0028; pitch = THREE.MathUtils.clamp(pitch + event.movementY * .0018, -.06, .52);
+      yaw = THREE.MathUtils.euclideanModulo(yaw - event.movementX * .0028, Math.PI * 2);
+      pitch = THREE.MathUtils.clamp(pitch + event.movementY * .0018, -.1, .85);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
@@ -127,13 +221,22 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code.toLowerCase());
     const attack = () => {
       if (game.current.winner || attackCooldown > 0) return;
-      attackCooldown = .48; attackFlash = .19;
+      const now = performance.now(); attackCooldown = .48; attackFlash = .26;
+      playerFacing = yaw; player.rotation.y = playerFacing;
+      makeSwing(playerArms, punchSequence, now); punchSequence++;
       const distance = player.position.distanceTo(opponent.position);
       const toward = opponent.position.clone().sub(player.position); toward.y = 0;
       const forward = new THREE.Vector3(Math.sin(playerFacing), 0, Math.cos(playerFacing));
       if (distance < 4.2 && toward.normalize().dot(forward) > -.15) {
         game.current.aiHp = Math.max(0, game.current.aiHp - 24);
+        opponentHitReact = .25; opponentFlash.opacity = .5;
+        opponent.position.addScaledVector(toward, .28);
+        const impact = opponent.position.clone().add(new THREE.Vector3(0, 1.18, 0));
+        spawnImpact(now, impact, toward, characterInfo[playerKind].color, 24);
         if (game.current.aiHp <= 0) { game.current.winner = 'Bạn thắng!'; setWinner('Bạn thắng!'); document.exitPointerLock?.(); }
+      } else {
+        const trailOrigin = player.position.clone().addScaledVector(forward, 1.12).add(new THREE.Vector3(0, 1.15, 0));
+        spawnSlash(now, characterInfo[playerKind].color, playerFacing, trailOrigin);
       }
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -148,7 +251,42 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const onExitPointer = () => { if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.(); };
     const animate = () => {
       const dt = Math.min(clock.getDelta(), .04); const now = performance.now();
-      attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); dashTime = Math.max(0, dashTime - dt); attackFlash = Math.max(0, attackFlash - dt);
+      attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); dashTime = Math.max(0, dashTime - dt); attackFlash = Math.max(0, attackFlash - dt); playerHitReact = Math.max(0, playerHitReact - dt); opponentHitReact = Math.max(0, opponentHitReact - dt);
+      for (let i = swings.length - 1; i >= 0; i--) {
+        const swing = swings[i]; const progress = Math.min(1, (now - swing.startedAt) / 430);
+        const power = progress < .2 ? progress / .2 : progress < .48 ? 1 : (1 - progress) / .52;
+        const punch = THREE.MathUtils.smoothstep(power, 0, 1);
+        const hook = swing.style === 'hook'; const uppercut = swing.style === 'uppercut';
+        swing.arm.position.set(swing.side * (.49 - (hook ? .18 * punch : 0)), 1.12 + (uppercut ? .34 * punch : 0), .12 + (hook ? .92 : uppercut ? 1.12 : 1.42) * punch);
+        swing.arm.rotation.set(uppercut ? -.54 * punch : hook ? -.1 * punch : .03 * punch, hook ? swing.side * .58 * punch : 0, -swing.side * .16 * punch);
+        swing.arm.scale.setScalar(1 + punch * .09);
+        if (progress >= 1) { swing.arm.visible = false; swings.splice(i, 1); }
+      }
+      for (let i = effects.length - 1; i >= 0; i--) {
+        const effect = effects[i]; const progress = Math.min(1, (now - effect.startedAt) / effect.duration); const remaining = 1 - progress;
+        if (effect.kind === 'slash') {
+          effect.root.scale.setScalar(.72 + progress * 1.12);
+          effect.materials.forEach((material) => { (material as THREE.MeshBasicMaterial).opacity = remaining * .9; });
+        } else {
+          for (const part of effect.root.children) {
+            const mesh = part as THREE.Mesh | THREE.Sprite;
+            const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            if (part.userData.effectPart === 'ring') { part.scale.setScalar(.24 + progress * 1.8); materials.forEach((material) => { material.opacity = remaining; }); }
+            else if (part.userData.effectPart === 'core') { part.scale.setScalar(.16 + remaining * 1.35); materials.forEach((material) => { material.opacity = remaining * .9; }); }
+            else if (part.userData.effectPart === 'spark') {
+              const velocity = part.userData.velocity as THREE.Vector3; part.position.addScaledVector(velocity, dt); materials.forEach((material) => { material.opacity = remaining; });
+            } else if (part.userData.effectPart === 'damage') {
+              part.position.y += dt * 1.05; materials.forEach((material) => { material.opacity = remaining; });
+            }
+          }
+        }
+        if (progress >= 1) {
+          scene.remove(effect.root);
+          const geometries = new Set<THREE.BufferGeometry>(); effect.root.traverse((object) => { if (object instanceof THREE.Mesh) geometries.add(object.geometry); });
+          geometries.forEach((geometry) => geometry.dispose()); effect.materials.forEach((material) => { const textured = material as THREE.Material & { map?: THREE.Texture }; textured.map?.dispose(); material.dispose(); });
+          effects.splice(i, 1);
+        }
+      }
       if (!game.current.winner) {
         const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw); const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw);
         let moveX = 0, moveZ = 0;
@@ -176,15 +314,25 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         else if (mode === 'ai' && aiAttackCooldown <= 0) {
           aiAttackCooldown = stats.cooldown;
           game.current.playerHp = Math.max(0, game.current.playerHp - stats.damage);
+          const now = performance.now(); makeSwing(opponentArms, aiPunchSequence, now); aiPunchSequence++;
+          playerHitReact = .22; playerFlash.opacity = .48;
+          const towardPlayer = player.position.clone().sub(opponent.position); towardPlayer.y = 0; towardPlayer.normalize();
+          player.position.addScaledVector(towardPlayer, .18);
+          spawnImpact(now, player.position.clone().add(new THREE.Vector3(0, 1.18, 0)), towardPlayer, '#ff6874', stats.damage);
           if (game.current.playerHp <= 0) { game.current.winner = 'Bạn đã thua'; setWinner('Bạn đã thua'); onExitPointer(); }
         }
       }
-      const distance = 7.2; const height = 4.05 + pitch * 2;
+      const focusDistance = 1.3; const cameraArmLength = 8.98;
       const rightOffset = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw)).multiplyScalar(1.05);
-      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.3 + rightOffset.x, player.position.y + 1.35, player.position.z + Math.cos(yaw) * 1.3 + rightOffset.z);
-      camera.position.set(player.position.x - Math.sin(yaw) * distance + rightOffset.x, player.position.y + height, player.position.z - Math.cos(yaw) * distance + rightOffset.z); camera.lookAt(target);
+      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * focusDistance + rightOffset.x, player.position.y + 1.35, player.position.z + Math.cos(yaw) * focusDistance + rightOffset.z);
+      const horizontalArm = Math.cos(pitch) * cameraArmLength;
+      const verticalArm = Math.sin(pitch) * cameraArmLength;
+      camera.position.set(target.x - Math.sin(yaw) * horizontalArm, target.y + verticalArm, target.z - Math.cos(yaw) * horizontalArm);
+      camera.lookAt(target);
       const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
-      opponent.position.y = Math.sin(now * .0022) * .025;
+      player.scale.setScalar(1 + playerHitReact * .34); opponent.scale.setScalar(1 + opponentHitReact * .38);
+      playerFlash.opacity = Math.min(playerFlash.opacity, playerHitReact * 2.2); opponentFlash.opacity = Math.min(opponentFlash.opacity, opponentHitReact * 2.2);
+      opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
       renderer.render(scene, camera);
       if (now > publishAt) { publishAt = now + 90; setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
       animationId = requestAnimationFrame(animate);
@@ -196,8 +344,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); onExitPointer();
       const geometries = new Set<THREE.BufferGeometry>(); const materials = new Set<THREE.Material>(); const textures = new Set<THREE.Texture>();
       scene.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        geometries.add(object.geometry);
+        if (!(object instanceof THREE.Mesh) && !(object instanceof THREE.Sprite)) return;
+        if (object instanceof THREE.Mesh) geometries.add(object.geometry);
         const mats = Array.isArray(object.material) ? object.material : [object.material];
         mats.forEach((mat) => { materials.add(mat); const textured = mat as THREE.Material & { map?: THREE.Texture; gradientMap?: THREE.Texture }; if (textured.map) textures.add(textured.map); if (textured.gradientMap) textures.add(textured.gradientMap); });
       });
