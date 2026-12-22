@@ -535,3 +535,29 @@ html, body { height:100%; overflow:hidden; }
   .game-bottom-nav { grid-template-rows:1fr; }.game-bottom-nav>button:not(.game-play-button) { height:58px; }.game-play-button { height:60px; }
   @media (max-width:760px) { .game-topbar { height:52px; flex-basis:52px; }.game-lobby { height:calc(100vh - 52px); height:calc(100dvh - 52px); grid-template-rows:minmax(0,1fr) 62px; }.game-rail { bottom:62px; }.game-bottom-nav>button:not(.game-play-button),.game-play-button { height:54px; }.stage-team { height:64%; bottom:7%; }.event-banner { bottom:13%; } }
 }
+
+/* Summoned anime countryballs: shared angry eyes, painted color blocks, no limbs. */
+.stage-team { width:min(690px,76%); gap:5%; }
+.stage-character { width:44%; }
+.stage-char-1,.stage-char-2 { height:100%; }
+.summon-3d { width:min(25vw,250px); height:min(25vw,250px); min-width:145px; min-height:145px; position:relative; z-index:1; filter:drop-shadow(0 12px 8px #21153670); transition:transform .2s,filter .2s; }
+.summon-3d canvas { display:block; width:100%; height:100%; }
+.stage-character:hover .summon-3d { transform:translateY(-8px) scale(1.04); filter:drop-shadow(0 14px 13px #ffb45d75); }
+.stage-character-aura { width:min(26vw,245px); height:min(26vw,245px); top:12%; }
+.stage-char-1 .stage-character-aura { background:radial-gradient(circle,#ffbd4c70,#ff852a2b 58%,transparent 71%); border-color:#ffc04c75; box-shadow:0 0 48px #ff832e63; }
+.stage-char-2 .stage-character-aura { background:radial-gradient(circle,#91aaff70,#747aff2b 58%,transparent 71%); border-color:#a5b5ff75; box-shadow:0 0 48px #716bff63; }
+.stage-character-name { min-width:175px; }
+.stage-char-1 .stage-character-name { border-color:#ffc04c99; }
+.stage-char-2 .stage-character-name { border-color:#a5b5ff99; }
+@media (max-width:760px) {
+  .stage-team { width:98%; height:62%; bottom:10%; gap:0; }
+  .stage-character { width:48%; }
+  .summon-3d { width:min(39vw,185px); height:min(39vw,185px); min-width:125px; min-height:125px; }
+  .stage-character-aura { width:min(43vw,200px); height:min(43vw,200px); }
+  .stage-character-name { width:94%; min-width:0; }
+}
+@media (max-height:560px) {
+  .stage-team { height:69%; bottom:4%; }
+  .summon-3d { width:min(19vw,145px); height:min(19vw,145px); min-width:110px; min-height:110px; }
+  @media (max-width:760px) { .stage-team { height:64%; bottom:7%; }.summon-3d { width:min(30vw,135px); height:min(30vw,135px); min-width:105px; min-height:105px; } }
+}

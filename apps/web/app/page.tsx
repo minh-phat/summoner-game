@@ -5,12 +5,11 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import { ArrowForwardRounded, AutoAwesomeRounded, CloseRounded, LocalMallRounded, MenuRounded } from '@mui/icons-material';
+import SummonCharacter from './SummonCharacter';
 
 const creatures = [
-  { name: 'Lumi', type: 'Cáo thám hiểm', emoji: '🦊', color: 'rose', rarity: 'HIẾM', level: 12, power: 860 },
-  { name: 'Bông', type: 'Tinh linh hoa', emoji: '🌼', color: 'gold', rarity: 'THƯỜNG', level: 8, power: 540 },
-  { name: 'Bắp', type: 'Linh thú tuyết', emoji: '🐰', color: 'blue', rarity: 'HIẾM', level: 10, power: 720 },
-  { name: 'Mây', type: 'Mây con', emoji: '☁️', color: 'lilac', rarity: 'THƯỜNG', level: 6, power: 430 },
+  { name: 'Naruto', type: 'Nhẫn giả Lá', kind: 'naruto' as const, color: 'gold', rarity: 'HIẾM', level: 12, power: 980 },
+  { name: 'Songoku', type: 'Chiến binh Saiyan', kind: 'goku' as const, color: 'rose', rarity: 'HIẾM', level: 12, power: 1_080 },
 ];
 
 type Panel = 'play' | 'shop' | 'summon' | 'account' | 'info' | null;
@@ -40,8 +39,8 @@ export default function Home() {
 
         <div className="lobby-stage">
           <div className="lobby-sky" aria-hidden="true"><span className="lobby-moon">✹</span><span className="lobby-cloud cloud-one" /><span className="lobby-cloud cloud-two" /><span className="lobby-star star-one">✦</span><span className="lobby-star star-two">✧</span><span className="lobby-star star-three">✦</span></div>
-          <div className="stage-title"><span>ĐỘI HÌNH SẴN SÀNG</span><small>4 / 4 NHÂN VẬT</small></div>
-          <div className="stage-team">{creatures.slice(0, 3).map((creature, index) => <button className={`stage-character stage-char-${index + 1} ${creature.color}`} key={creature.name} onClick={() => comingSoon(`Thông tin chi tiết của ${creature.name} sẽ sớm có mặt.`)}><span className="stage-character-aura" /><span className="stage-character-emoji">{creature.emoji}</span><span className="stage-character-name"><b>{creature.name}</b><small>LV. {creature.level} · {creature.type}</small></span></button>)}</div>
+          <div className="stage-title"><span>ĐỘI HÌNH SẴN SÀNG</span><small>2 / 2 NHÂN VẬT</small></div>
+          <div className="stage-team">{creatures.map((creature, index) => <button className={`stage-character stage-char-${index + 1} ${creature.color}`} key={creature.name} onClick={() => comingSoon(`Thông tin chi tiết của ${creature.name} sẽ sớm có mặt.`)}><span className="stage-character-aura" /><SummonCharacter kind={creature.kind} /><span className="stage-character-name"><b>{creature.name}</b><small>LV. {creature.level} · {creature.type}</small></span></button>)}</div>
           <div className="stage-platform"><span className="platform-gem">✦</span></div>
           <button className="event-banner" onClick={() => comingSoon('Sự kiện mới sẽ sớm được công bố.')}><span className="event-illustration">🎆</span><span><small>ĐANG DIỄN RA</small><b>SỰ KIỆN KAMI</b><em>Khám phá phần thưởng giới hạn</em></span><ArrowForwardRounded /></button>
           <div className="stage-power"><span>✧</span><b>ĐỘI HÌNH 2,550</b><small>POWER</small></div>
