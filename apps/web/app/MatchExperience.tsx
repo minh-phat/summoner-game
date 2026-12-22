@@ -29,8 +29,8 @@ function addForest(scene: THREE.Scene) {
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#69472f', roughness: 1 });
   const leafMats = ['#35684a', '#427d50', '#5c9553'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }));
   const rockMat = new THREE.MeshStandardMaterial({ color: '#6e756b', roughness: 1, flatShading: true });
-  for (let i = 0; i < 38; i++) {
-    const angle = i / 38 * Math.PI * 2; const radius = 14 + (i % 3) * 2.4;
+  for (let i = 0; i < 52; i++) {
+    const angle = i / 52 * Math.PI * 2; const radius = 20 + (i % 3) * 3.1;
     const x = Math.cos(angle) * radius; const z = Math.sin(angle) * radius;
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.23, .38, 3.2 + (i % 4) * .35, 7), trunkMat);
     trunk.position.set(x, 1.55, z); trunk.castShadow = true; scene.add(trunk);
@@ -55,8 +55,8 @@ function addForest(scene: THREE.Scene) {
 function addCity(scene: THREE.Scene) {
   const materials = ['#667586', '#a77667', '#526b79', '#b48f67', '#817e91'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: .95, flatShading: true }));
   const windowMat = new THREE.MeshStandardMaterial({ color: '#ffd889', emissive: '#6b4c22', emissiveIntensity: .35 });
-  for (let i = 0; i < 34; i++) {
-    const angle = i / 34 * Math.PI * 2; const radius = 17 + (i % 3) * 2;
+  for (let i = 0; i < 44; i++) {
+    const angle = i / 44 * Math.PI * 2; const radius = 24 + (i % 3) * 3;
     const height = 5 + (i % 5) * 1.2; const width = 2.5 + (i % 2) * .7;
     const building = new THREE.Mesh(new THREE.BoxGeometry(width, height, 2.4), materials[i % materials.length]);
     building.position.set(Math.cos(angle) * radius, height / 2, Math.sin(angle) * radius); building.rotation.y = -angle + Math.PI / 2; building.castShadow = true; scene.add(building);
@@ -109,8 +109,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const aiAura = new THREE.Mesh(new THREE.CircleGeometry(.75, 24), new THREE.MeshBasicMaterial({ color: '#ff6770', transparent: true, opacity: .32, side: THREE.DoubleSide }));
     aiAura.rotation.x = -Math.PI / 2; aiAura.position.y = .04; opponent.add(aiAura);
     const keys = new Set<string>(); const clock = new THREE.Clock();
-    let yaw = 0; let pitch = .12; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let publishAt = 0; let animationId = 0;
-    const stats = difficulty === 'easy' ? { speed: 2.25, damage: 12, cooldown: 1.35 } : { speed: 3.05, damage: 18, cooldown: .95 };
+    let yaw = 0; let pitch = .12; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let publishAt = 0; let animationId = 0;
+    const stats = difficulty === 'easy' ? { speed: 2.8, damage: 12, cooldown: 1.35 } : { speed: 3.7, damage: 18, cooldown: .95 };
     const resize = () => { const width = host.clientWidth || innerWidth; const height = host.clientHeight || innerHeight; renderer.setSize(width, height, false); camera.aspect = width / height; camera.updateProjectionMatrix(); };
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
     const setPointer = () => setLocked(document.pointerLockElement === renderer.domElement);
@@ -130,7 +130,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       attackCooldown = .48; attackFlash = .19;
       const distance = player.position.distanceTo(opponent.position);
       const toward = opponent.position.clone().sub(player.position); toward.y = 0;
-      const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      const forward = new THREE.Vector3(Math.sin(playerFacing), 0, Math.cos(playerFacing));
       if (distance < 4.2 && toward.normalize().dot(forward) > -.15) {
         game.current.aiHp = Math.max(0, game.current.aiHp - 24);
         if (game.current.aiHp <= 0) { game.current.winner = 'Bạn thắng!'; setWinner('Bạn thắng!'); document.exitPointerLock?.(); }
@@ -157,9 +157,16 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         if (keys.has('keyd') || keys.has('arrowright')) { moveX += rightX; moveZ += rightZ; }
         if (keys.has('keya') || keys.has('arrowleft')) { moveX -= rightX; moveZ -= rightZ; }
         const moving = Math.hypot(moveX, moveZ) > .01;
-        if (moving) { const length = Math.hypot(moveX, moveZ); const speed = dashTime > 0 ? 17 : 5.5; player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt; }
-        player.position.x = THREE.MathUtils.clamp(player.position.x, -24, 24); player.position.z = THREE.MathUtils.clamp(player.position.z, -24, 24);
-        player.rotation.y = yaw;
+        if (moving) {
+          const length = Math.hypot(moveX, moveZ);
+          const targetFacing = Math.atan2(moveX, moveZ);
+          const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
+          playerFacing += turnDelta * (1 - Math.exp(-13 * dt));
+          const speed = dashTime > 0 ? 22 : 7.2;
+          player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt;
+        }
+        player.position.x = THREE.MathUtils.clamp(player.position.x, -34, 34); player.position.z = THREE.MathUtils.clamp(player.position.z, -34, 34);
+        player.rotation.y = playerFacing;
         if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= 15 * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
         opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
@@ -172,9 +179,10 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           if (game.current.playerHp <= 0) { game.current.winner = 'Bạn đã thua'; setWinner('Bạn đã thua'); onExitPointer(); }
         }
       }
-      const distance = 6.4; const height = 2.15 + pitch * 2;
-      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.3, player.position.y + 1.25, player.position.z + Math.cos(yaw) * 1.3);
-      camera.position.set(player.position.x - Math.sin(yaw) * distance, player.position.y + height, player.position.z - Math.cos(yaw) * distance); camera.lookAt(target);
+      const distance = 7.2; const height = 4.05 + pitch * 2;
+      const rightOffset = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw)).multiplyScalar(1.05);
+      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * 1.3 + rightOffset.x, player.position.y + 1.35, player.position.z + Math.cos(yaw) * 1.3 + rightOffset.z);
+      camera.position.set(player.position.x - Math.sin(yaw) * distance + rightOffset.x, player.position.y + height, player.position.z - Math.cos(yaw) * distance + rightOffset.z); camera.lookAt(target);
       const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
       opponent.position.y = Math.sin(now * .0022) * .025;
       renderer.render(scene, camera);
