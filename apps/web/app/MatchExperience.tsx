@@ -72,7 +72,7 @@ function makeDamageSprite(damage: number) {
   return { sprite, material };
 }
 
-function addForest(scene: THREE.Scene) {
+function addForest(scene: THREE.Group) {
   const trunkMat = new THREE.MeshStandardMaterial({ color: '#69472f', roughness: 1 });
   const leafMats = ['#35684a', '#427d50', '#5c9553'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: 1, flatShading: true }));
   const rockMat = new THREE.MeshStandardMaterial({ color: '#6e756b', roughness: 1, flatShading: true });
@@ -99,7 +99,7 @@ function addForest(scene: THREE.Scene) {
   }
 }
 
-function addCity(scene: THREE.Scene) {
+function addCity(scene: THREE.Group) {
   const materials = ['#667586', '#a77667', '#526b79', '#b48f67', '#817e91'].map((color) => new THREE.MeshStandardMaterial({ color, roughness: .95, flatShading: true }));
   const windowMat = new THREE.MeshStandardMaterial({ color: '#ffd889', emissive: '#6b4c22', emissiveIntensity: .35 });
   for (let i = 0; i < 44; i++) {
@@ -143,11 +143,14 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     renderer.outputColorSpace = THREE.SRGBColorSpace; host.appendChild(renderer.domElement);
     scene.add(new THREE.HemisphereLight(palette.ambient, map === 'forest' ? '#34432e' : '#3a4050', 2.05));
     const sun = new THREE.DirectionalLight(palette.key, 3.1); sun.position.set(-8, 15, -3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); scene.add(sun);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshStandardMaterial({ color: palette.ground, roughness: .96 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshStandardMaterial({ color: palette.ground, roughness: .96 }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
-    const arenaRing = new THREE.Mesh(new THREE.RingGeometry(7.8, 8.05, 64), new THREE.MeshBasicMaterial({ color: map === 'forest' ? '#d7c884' : '#d1b18a', side: THREE.DoubleSide, transparent: true, opacity: .76 }));
+    const arenaRing = new THREE.Mesh(new THREE.RingGeometry(15.6, 16.1, 64), new THREE.MeshBasicMaterial({ color: map === 'forest' ? '#d7c884' : '#d1b18a', side: THREE.DoubleSide, transparent: true, opacity: .76 }));
     arenaRing.rotation.x = -Math.PI / 2; arenaRing.position.y = .025; scene.add(arenaRing);
-    if (map === 'forest') addForest(scene); else addCity(scene);
+    const scenery = new THREE.Group();
+    if (map === 'forest') addForest(scenery); else addCity(scenery);
+    scenery.scale.setScalar(2);
+    scene.add(scenery);
 
     const player = makeFighter(playerKind); player.position.set(0, 0, -2); scene.add(player);
     const opponent = makeFighter(aiKind, true); opponent.position.set(0, 0, 7); scene.add(opponent);
@@ -215,8 +218,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const onKeyDown = (event: KeyboardEvent) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       keys.add(event.code.toLowerCase());
-      if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = 6.1;
-      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = .19; dashCooldown = 1.15; } }
+      if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = 12;
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = .45; dashCooldown = 1.15; } }
     };
     const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code.toLowerCase());
     const attack = () => {
@@ -300,10 +303,10 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           const targetFacing = Math.atan2(moveX, moveZ);
           const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
           playerFacing += turnDelta * (1 - Math.exp(-13 * dt));
-          const speed = dashTime > 0 ? 22 : 7.2;
+          const speed = dashTime > 0 ? 32 : 10;
           player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt;
         }
-        player.position.x = THREE.MathUtils.clamp(player.position.x, -34, 34); player.position.z = THREE.MathUtils.clamp(player.position.z, -34, 34);
+        player.position.x = THREE.MathUtils.clamp(player.position.x, -68, 68); player.position.z = THREE.MathUtils.clamp(player.position.z, -68, 68);
         player.rotation.y = playerFacing;
         if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= 15 * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
