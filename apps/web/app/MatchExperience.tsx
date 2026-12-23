@@ -10,6 +10,14 @@ type MapKind = 'forest' | 'city';
 type Difficulty = 'easy' | 'normal' | 'locked';
 type MatchStep = 'mode' | 'arena' | 'characters' | 'fight';
 
+// World scale convention: 1 Three.js world unit represents 1 meter.
+const WORLD_UNITS_PER_METER = 1;
+const RUN_SPEED_METERS_PER_SECOND = 10;
+const DASH_SPEED_METERS_PER_SECOND = 32;
+const DASH_DURATION_SECONDS = .45;
+const JUMP_SPEED_METERS_PER_SECOND = 12;
+const GRAVITY_METERS_PER_SECOND_SQUARED = 15;
+
 const characterInfo: Record<CharacterKind, { name: string; title: string; color: string; emoji: string }> = {
   naruto: { name: 'Naruto', title: 'Nhẫn giả Lá', color: '#f59b2a', emoji: '🍥' },
   goku: { name: 'Songoku', title: 'Chiến binh Saiyan', color: '#5d8cff', emoji: '☄️' },
@@ -18,6 +26,8 @@ const characterInfo: Record<CharacterKind, { name: string; title: string; color:
 function makeFighter(kind: CharacterKind, isOpponent = false) {
   const group = new THREE.Group();
   const avatar = buildCharacter(kind);
+  // The main body sphere radius is 1.62 * .43 * 1.48 = about 1.03 meters
+  // (about 1.06 meters including its outline). This is a visual estimate, not a physics collider.
   avatar.scale.multiplyScalar(1.48);
   avatar.position.y = 1.04;
   group.add(avatar);
@@ -218,8 +228,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const onKeyDown = (event: KeyboardEvent) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       keys.add(event.code.toLowerCase());
-      if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = 12;
-      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = .45; dashCooldown = 1.15; } }
+      if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = JUMP_SPEED_METERS_PER_SECOND * WORLD_UNITS_PER_METER;
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = DASH_DURATION_SECONDS; dashCooldown = 1.15; } }
     };
     const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code.toLowerCase());
     const attack = () => {
@@ -303,12 +313,12 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           const targetFacing = Math.atan2(moveX, moveZ);
           const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
           playerFacing += turnDelta * (1 - Math.exp(-13 * dt));
-          const speed = dashTime > 0 ? 32 : 10;
+          const speed = (dashTime > 0 ? DASH_SPEED_METERS_PER_SECOND : RUN_SPEED_METERS_PER_SECOND) * WORLD_UNITS_PER_METER;
           player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt;
         }
         player.position.x = THREE.MathUtils.clamp(player.position.x, -68, 68); player.position.z = THREE.MathUtils.clamp(player.position.z, -68, 68);
         player.rotation.y = playerFacing;
-        if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= 15 * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
+        if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= GRAVITY_METERS_PER_SECOND_SQUARED * WORLD_UNITS_PER_METER * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
         opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
         const delta = player.position.clone().sub(opponent.position); delta.y = 0; const distance = delta.length();
