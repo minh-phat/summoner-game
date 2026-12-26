@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ArrowBackRounded, ArrowForwardRounded, CloseRounded, FavoriteRounded, LockRounded } from '@mui/icons-material';
+import { botAim, cameraAim } from './skillAim';
+import { createDodge } from './aiDodge';
+import { createVolley } from './energyBlast';
 import SummonCharacter, { buildCharacter, type CharacterKind } from './SummonCharacter';
 
 type MatchMode = 'ai' | 'training';
@@ -138,6 +141,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
   const game = useRef({ playerHp: 100, aiHp: 100, winner: '' });
   const [health, setHealth] = useState({ player: 100, ai: 100 });
   const [winner, setWinner] = useState('');
+  const [kiTime, setKiTime] = useState(0);
   const [locked, setLocked] = useState(false);
 
   useEffect(() => {
@@ -177,8 +181,16 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       return material;
     };
     const playerFlash = makeHitFlash(player); const opponentFlash = makeHitFlash(opponent);
+    const aim = cameraAim(camera, player.position, opponent.position);
+    const bot = botAim(player.position, difficulty === 'easy' ? .32 : .16);
+    const volley = playerKind === 'goku' ? createVolley(scene, aim) : null;
+    const dodge = mode === 'ai' && volley ? createDodge(difficulty === 'easy') : null;
+    const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim) : null;
+    let aiCastAt = performance.now() + (difficulty === 'easy' ? 1400 : 950);
+    let playerStunnedUntil = 0;
+    let stunnedUntil = 0;
     const keys = new Set<string>(); const clock = new THREE.Clock();
-    let yaw = 0; let pitch = .34; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let playerHitReact = 0; let opponentHitReact = 0; let punchSequence = 0; let aiPunchSequence = 0; let publishAt = 0; let animationId = 0;
+    let yaw = 0; let pitch = .45; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let playerHitReact = 0; let opponentHitReact = 0; let punchSequence = 0; let aiPunchSequence = 0; let publishAt = 0; let animationId = 0;
     const swings: PunchSwing[] = []; const effects: CombatEffect[] = [];
     const stats = difficulty === 'easy' ? { speed: 2.8, damage: 12, cooldown: 1.35 } : { speed: 3.7, damage: 18, cooldown: .95 };
     const makeSwing = (arms: THREE.Group[], sequence: number, startedAt: number) => {
@@ -221,19 +233,24 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const observer = new ResizeObserver(resize); observer.observe(host); resize();
     const setPointer = () => setLocked(document.pointerLockElement === renderer.domElement);
     const onPointerMove = (event: MouseEvent) => {
-      if (document.pointerLockElement !== renderer.domElement || game.current.winner) return;
+      const dragging = event.target === renderer.domElement && (event.buttons & 1);
+      if (game.current.winner || (document.pointerLockElement !== renderer.domElement && !dragging)) return;
       yaw = THREE.MathUtils.euclideanModulo(yaw - event.movementX * .0028, Math.PI * 2);
       pitch = THREE.MathUtils.clamp(pitch + event.movementY * .0018, -.1, .85);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       keys.add(event.code.toLowerCase());
+      if (performance.now() < playerStunnedUntil) return;
+      if (!event.repeat && !game.current.winner && (event.code === 'Digit1' || event.code === 'Numpad1')) {
+        volley?.cast(performance.now());
+      }
       if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = JUMP_SPEED_METERS_PER_SECOND * WORLD_UNITS_PER_METER;
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = DASH_DURATION_SECONDS; dashCooldown = 1.15; } }
     };
     const onKeyUp = (event: KeyboardEvent) => keys.delete(event.code.toLowerCase());
     const attack = () => {
-      if (game.current.winner || attackCooldown > 0) return;
+      if (game.current.winner || performance.now() < playerStunnedUntil || attackCooldown > 0) return;
       const now = performance.now(); attackCooldown = .48; attackFlash = .26;
       playerFacing = yaw; player.rotation.y = playerFacing;
       makeSwing(playerArms, punchSequence, now); punchSequence++;
@@ -254,7 +271,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
-      if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.();
+      if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.()?.catch(() => { /* Drag still works without pointer lock. */ });
       attack();
     };
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -262,6 +279,22 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const onBlur = () => keys.clear();
     window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     const onExitPointer = () => { if (document.pointerLockElement === renderer.domElement) document.exitPointerLock?.(); };
+    const syncCamera = () => {
+      // Frame in camera space. Tuck the shoulder in on steep downward looks
+      // so the center ray reaches melee range without tracking an opponent.
+      const closeLook = THREE.MathUtils.smoothstep(pitch, .56, .85);
+      const depth = 8.1;
+      const shoulder = Math.min(1.95 - .18 * closeLook, camera.aspect * 1.65);
+      const lift = 2.05 - 1.07 * closeLook;
+      const back = depth * Math.cos(pitch) - lift * Math.sin(pitch);
+      const height = depth * Math.sin(pitch) + lift * Math.cos(pitch);
+      camera.position.set(
+        player.position.x - Math.sin(yaw) * back - Math.cos(yaw) * shoulder,
+        player.position.y + 1.25 + height,
+        player.position.z - Math.cos(yaw) * back + Math.sin(yaw) * shoulder,
+      );
+      camera.rotation.set(-pitch, yaw + Math.PI, 0, 'YXZ');
+    };
     const animate = () => {
       const dt = Math.min(clock.getDelta(), .04); const now = performance.now();
       attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); dashTime = Math.max(0, dashTime - dt); attackFlash = Math.max(0, attackFlash - dt); playerHitReact = Math.max(0, playerHitReact - dt); opponentHitReact = Math.max(0, opponentHitReact - dt);
@@ -300,6 +333,39 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           effects.splice(i, 1);
         }
       }
+      syncCamera();
+      if (aiVolley && now >= stunnedUntil && !game.current.winner) {
+        bot.track(dt);
+        if (!dodge?.active && now >= aiCastAt && aiVolley.remaining(now) === 0 && player.position.distanceTo(opponent.position) < 32) {
+          aiVolley.cast(now);
+          aiCastAt = now + (difficulty === 'easy' ? 4500 : 3000);
+          aiAttackCooldown = Math.max(aiAttackCooldown, .75);
+        }
+      }
+      const applyBlast = (toPlayer: boolean) => (point: THREE.Vector3, direction: THREE.Vector3) => {
+        if (game.current.winner) return;
+        const hp = toPlayer ? 'playerHp' : 'aiHp';
+        if (toPlayer) {
+          playerStunnedUntil = now + 120;
+          dashTime = 0;
+          playerHitReact = .16;
+          playerFlash.opacity = .35;
+        } else {
+          stunnedUntil = now + 120;
+          opponentHitReact = .16;
+          opponentFlash.opacity = .35;
+        }
+        game.current[hp] = Math.max(0, game.current[hp] - 10);
+        spawnImpact(now, point, direction, '#39dcff', 10);
+        if (!game.current[hp]) {
+          game.current.winner = toPlayer ? 'Bạn đã thua' : 'Bạn thắng!';
+          setWinner(game.current.winner);
+          onExitPointer();
+        }
+      };
+      volley?.update(now, dt, player.position, opponent.position, !!game.current.winner, applyBlast(false));
+      aiVolley?.update(now, dt, opponent.position, player.position, !!game.current.winner, applyBlast(true));
+      opponent.rotation.x = Math.max(0, stunnedUntil - now) * -.0015;
       if (!game.current.winner) {
         const forwardX = Math.sin(yaw), forwardZ = Math.cos(yaw); const rightX = -Math.cos(yaw), rightZ = Math.sin(yaw);
         let moveX = 0, moveZ = 0;
@@ -308,7 +374,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         if (keys.has('keyd') || keys.has('arrowright')) { moveX += rightX; moveZ += rightZ; }
         if (keys.has('keya') || keys.has('arrowleft')) { moveX -= rightX; moveZ -= rightZ; }
         const moving = Math.hypot(moveX, moveZ) > .01;
-        if (moving) {
+        if (moving && now >= playerStunnedUntil) {
           const length = Math.hypot(moveX, moveZ);
           const targetFacing = Math.atan2(moveX, moveZ);
           const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
@@ -317,14 +383,18 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt;
         }
         player.position.x = THREE.MathUtils.clamp(player.position.x, -68, 68); player.position.z = THREE.MathUtils.clamp(player.position.z, -68, 68);
+        if (volley?.firing()) playerFacing = yaw;
         player.rotation.y = playerFacing;
         if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= GRAVITY_METERS_PER_SECOND_SQUARED * WORLD_UNITS_PER_METER * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
         opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
         const delta = player.position.clone().sub(opponent.position); delta.y = 0; const distance = delta.length();
+        const evasion = volley && dodge?.update(dt, opponent.position, volley, now < stunnedUntil);
+        if (evasion !== 'jump') opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
+        aiAura.material.opacity = evasion === 'dash' ? .85 : .32;
         const aiSpeed = mode === 'training' ? stats.speed * .62 : stats.speed;
-        if (distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(aiSpeed * dt)); }
-        else if (mode === 'ai' && aiAttackCooldown <= 0) {
+        if (!evasion && now >= stunnedUntil && !aiVolley?.firing() && distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(aiSpeed * dt)); }
+        else if (!evasion && now >= stunnedUntil && player.position.distanceTo(opponent.position) <= 2.25 && !aiVolley?.firing() && mode === 'ai' && aiAttackCooldown <= 0) {
           aiAttackCooldown = stats.cooldown;
           game.current.playerHp = Math.max(0, game.current.playerHp - stats.damage);
           const now = performance.now(); makeSwing(opponentArms, aiPunchSequence, now); aiPunchSequence++;
@@ -335,19 +405,12 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           if (game.current.playerHp <= 0) { game.current.winner = 'Bạn đã thua'; setWinner('Bạn đã thua'); onExitPointer(); }
         }
       }
-      const focusDistance = 1.3; const cameraArmLength = 8.98;
-      const rightOffset = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw)).multiplyScalar(1.05);
-      const target = new THREE.Vector3(player.position.x + Math.sin(yaw) * focusDistance + rightOffset.x, player.position.y + 1.35, player.position.z + Math.cos(yaw) * focusDistance + rightOffset.z);
-      const horizontalArm = Math.cos(pitch) * cameraArmLength;
-      const verticalArm = Math.sin(pitch) * cameraArmLength;
-      camera.position.set(target.x - Math.sin(yaw) * horizontalArm, target.y + verticalArm, target.z - Math.cos(yaw) * horizontalArm);
-      camera.lookAt(target);
+      syncCamera();
       const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
       player.scale.setScalar(1 + playerHitReact * .34); opponent.scale.setScalar(1 + opponentHitReact * .38);
       playerFlash.opacity = Math.min(playerFlash.opacity, playerHitReact * 2.2); opponentFlash.opacity = Math.min(opponentFlash.opacity, opponentHitReact * 2.2);
-      opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
       renderer.render(scene, camera);
-      if (now > publishAt) { publishAt = now + 90; setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
+      if (now > publishAt) { publishAt = now + 90; if (volley) setKiTime(Math.ceil(volley.remaining(now) / 100) / 10); setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
       animationId = requestAnimationFrame(animate);
     };
     animate();
@@ -375,7 +438,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       <div className="arena-vs">VS</div>
       <div className="arena-health-card opponent-health-card"><div className="arena-health-heading"><span className="arena-avatar opponent-avatar">{characterInfo[aiKind].emoji}</span><span><b>{mode === 'training' ? 'HÌNH NỘM' : 'ĐỐI THỦ'} · {characterInfo[aiKind].name}</b><small>{mode === 'training' ? 'Mục tiêu luyện chiêu' : `AI · ${difficulty === 'easy' ? 'Dễ' : 'Thường'}`}</small></span><strong>{health.ai}</strong></div><div className="health-track"><span className="health-fill enemy-health" style={{ width: `${health.ai}%` }} /></div></div>
     </div>
-    <div className="arena-controls"><span><b>W A S D</b> Di chuyển</span><span><b>CHUỘT</b> Xoay hướng</span><span><b>CLICK</b> Đánh thường</span><span><b>SPACE</b> Nhảy</span><span><b>SHIFT</b> Lướt</span><em>{locked ? 'Chuột đã điều khiển camera' : 'Click vào đấu trường để điều khiển camera'}</em></div>
+    <div className="arena-controls">{playerKind === 'goku' && <span style={{color: kiTime ? '#bacada' : '#78efff'}}><b>1</b> Ki Blast {kiTime ? kiTime.toFixed(1) + 's' : '×3'}</span>}<span><b>W A S D</b> Di chuyển</span><span><b>CHUỘT</b> Xoay hướng</span><span><b>CLICK</b> Đánh thường</span><span><b>SPACE</b> Nhảy</span><span><b>SHIFT</b> Lướt</span><em>{locked ? 'Chuột đã điều khiển camera' : 'Click vào đấu trường để điều khiển camera'}</em></div>
     <div className="arena-crosshair" aria-hidden="true">+</div>
     {winner && <div className="arena-result"><div className="result-panel"><span className="result-spark">✦</span><small>TRẬN ĐẤU KẾT THÚC</small><h2>{winner}</h2><p>{winner.includes('thắng') ? 'Bạn đã hạ đối thủ trong trận đấu này.' : 'Hãy chỉnh lại chiến thuật rồi thử thêm lần nữa.'}</p><div><button onClick={onExit}>Về sảnh</button><button className="result-primary" onClick={onRestart}>Chơi tiếp</button></div></div></div>}
   </div>;
