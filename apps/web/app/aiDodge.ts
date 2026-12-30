@@ -23,6 +23,12 @@ export function createDodge(easy: boolean, sources: ThreatSource[], random = Mat
 
   return {
     get active() { return remaining > 0; },
+    get dashReady() { return cooldown <= 0; },
+    startRush() {
+      if (cooldown || remaining) return false;
+      cooldown = dashCooldownSeconds;
+      return true;
+    },
     update(dt: number, now: number, position: THREE.Vector3, stunned: boolean) {
       cooldown = Math.max(0, cooldown - dt);
       if (stunned) {

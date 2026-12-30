@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ArrowBackRounded, ArrowForwardRounded, CloseRounded, FavoriteRounded, LockRounded } from '@mui/icons-material';
 import { botAim, cameraAim } from './skillAim';
+import { createTactics } from './aiTactics';
 import { createDodge, type ThreatSource } from './aiDodge';
 import { createSkillAudio, type SkillAudio } from './skillAudio';
 import { createSpiritBomb } from './spiritBomb';
@@ -204,9 +205,12 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const aiBomb = aiVolley ? createSpiritBomb(scene, camera, ambient, sun, bot.aim, audio.opponent) : null;
     const aiBeamArms = aiBeam ? [-1, 1].map(() => makePunchArm(aiKind)) : [];
     aiBeamArms.forEach(arm => opponent.add(arm));
-    const aiSkills = [aiVolley, aiBeam, aiBomb].filter(skill => skill !== null);
+    const aiSkills = { volley: aiVolley, beam: aiBeam, bomb: aiBomb };
     const casting = () => aiVolley?.firing() || aiBeam?.firing() || aiBomb?.charging();
-    let nextSkill = Math.floor(Math.random() * aiSkills.length);
+    const decide = createTactics();
+    let rushLeft = 0;
+    let counterUntil = 0;
+    let orbitSide = 1;
     let aiCastAt = performance.now() + (difficulty === 'easy' ? 1400 : 950);
     let playerStunnedUntil = 0;
     let stunnedUntil = 0;
@@ -269,10 +273,12 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       }
       if (!event.repeat && !game.current.winner && !volley?.firing() && !bomb?.charging() && ['Digit2', 'Numpad2'].includes(event.code)) {
         beam?.cast(performance.now());
+        if (beam?.firing()) dashTime = 0;
       }
       if (!event.repeat && !game.current.winner && !volley?.firing() && !beam?.firing() && ['Digit3', 'Numpad3'].includes(event.code)) {
         bomb?.cast(performance.now());
       }
+      if (beam?.firing()) return;
       if (event.code === 'Space' && player.position.y <= .001) jumpVelocity = JUMP_SPEED_METERS_PER_SECOND * WORLD_UNITS_PER_METER;
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { if (dashCooldown <= 0) { dashTime = DASH_DURATION_SECONDS; dashCooldown = dashCooldownSeconds; } }
     };
@@ -288,7 +294,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       if (distance < punch.range && toward.normalize().dot(forward) > -.15) {
         game.current.aiHp = Math.max(0, game.current.aiHp - punch.damage);
         opponentHitReact = .25; opponentFlash.opacity = .5;
-        opponent.position.addScaledVector(toward, .28);
+        if (!aiBeam?.firing()) opponent.position.addScaledVector(toward, .28);
         const impact = opponent.position.clone().add(new THREE.Vector3(0, 1.18, 0));
         spawnImpact(now, impact, toward, characterInfo[playerKind].color, punch.damage);
         if (game.current.aiHp <= 0) { game.current.winner = 'Bạn thắng!'; setWinner('Bạn thắng!'); document.exitPointerLock?.(); }
@@ -363,23 +369,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         }
       }
       syncCamera();
-      if (aiVolley && now >= stunnedUntil && !game.current.winner) {
-        bot.track(dt);
-        if (!dodge?.active && !casting() && now >= aiCastAt) {
-          const distance = player.position.distanceTo(opponent.position);
-          for (let i = 0; i < aiSkills.length; i++) {
-            const slot = (nextSkill + i) % aiSkills.length;
-            const skill = aiSkills[slot];
-            const range = skill === aiVolley ? ki.range : skill === aiBeam ? ray.range : spirit.range;
-            if (distance > range || skill.remaining(now) > 0) continue;
-            skill.cast(now);
-            nextSkill = (slot + 1) % aiSkills.length;
-            aiCastAt = now + (difficulty === 'easy' ? 4500 : 3000);
-            aiAttackCooldown = Math.max(aiAttackCooldown, .75);
-            break;
-          }
-        }
-      }
+      if (aiVolley && now >= stunnedUntil && !game.current.winner) bot.track(dt);
       const applyBlast = (toPlayer: boolean, damage = ki.damage) => (point: THREE.Vector3, direction: THREE.Vector3) => {
         if (game.current.winner) return;
         const hp = toPlayer ? 'playerHp' : 'aiHp';
@@ -412,7 +402,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         if (keys.has('keyd') || keys.has('arrowright')) { moveX += rightX; moveZ += rightZ; }
         if (keys.has('keya') || keys.has('arrowleft')) { moveX -= rightX; moveZ -= rightZ; }
         const moving = Math.hypot(moveX, moveZ) > .01;
-        if (moving && now >= playerStunnedUntil) {
+        const beamLocked = !!beam?.firing();
+        if (!beamLocked && moving && now >= playerStunnedUntil) {
           const length = Math.hypot(moveX, moveZ);
           const targetFacing = Math.atan2(moveX, moveZ);
           const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
@@ -424,22 +415,81 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         player.position.x = THREE.MathUtils.clamp(player.position.x, -68, 68); player.position.z = THREE.MathUtils.clamp(player.position.z, -68, 68);
         if (volley?.firing() || beam?.firing() || bomb?.charging()) playerFacing = yaw;
         player.rotation.y = playerFacing;
-        if (jumpVelocity !== 0 || player.position.y > 0) { player.position.y += jumpVelocity * dt; jumpVelocity -= GRAVITY_METERS_PER_SECOND_SQUARED * WORLD_UNITS_PER_METER * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
+        if (!beamLocked && (jumpVelocity !== 0 || player.position.y > 0)) { player.position.y += jumpVelocity * dt; jumpVelocity -= GRAVITY_METERS_PER_SECOND_SQUARED * WORLD_UNITS_PER_METER * dt; if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; } }
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
         opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
         const delta = player.position.clone().sub(opponent.position); delta.y = 0; const distance = delta.length();
-        const evasion = dodge?.update(dt, now, opponent.position, now < stunnedUntil);
-        opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
+        const aiLocked = !!aiBeam?.firing();
+        const evasion = dodge?.update(dt, now, opponent.position, aiLocked || now < stunnedUntil);
+        if (!aiLocked) opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
         aiAura.material.opacity = evasion === 'dash' ? .85 : .32;
-        const stride = mode === 'training' ? stats.trainingSpeed * .62 * dt : movementDistance(dt, 0) * WORLD_UNITS_PER_METER;
-        if (!evasion && now >= stunnedUntil && distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(stride)); }
-        else if (!evasion && now >= stunnedUntil && player.position.distanceTo(opponent.position) <= 2.25 && !casting() && mode === 'ai' && aiAttackCooldown <= 0) {
+        if (mode === 'training' && distance > 3.5) {
+          opponent.position.addScaledVector(delta.normalize(), stats.trainingSpeed * .62 * dt);
+        }
+        if (aiLocked || evasion || now < stunnedUntil) {
+          rushLeft = 0;
+          if (evasion) counterUntil = now + 500;
+        } else if (dodge) {
+          const pos = opponent.position;
+          const gap = player.position.distanceTo(pos);
+          const toward = distance ? delta.normalize() : delta.set(0, 0, 1);
+          const space = (at: number, dir: number) => dir ? (68 + Math.sign(dir) * at) / Math.abs(dir) : Infinity;
+          const available = !casting() && now >= aiCastAt;
+          const plan = decide(now, {
+            ranged: !!aiVolley, hp: game.current.aiHp, enemyHp: game.current.playerHp,
+            distance: gap, damage: stats.damage, punchIn: aiAttackCooldown,
+            dashReady: dodge.dashReady || rushLeft > 0,
+            enemyDashing: dashTime > 0, enemyRecovering: dashCooldown > 0 && dashTime <= 0,
+            exposed: now < playerStunnedUntil || attackCooldown > .15 || now < counterUntil ||
+              !!bomb?.charging() || !!beam?.firing(),
+            retreatSpace: Math.min(space(pos.x, toward.x), space(pos.z, toward.z)),
+            volley: available && aiVolley?.remaining(now) === 0,
+            beam: available && aiBeam?.remaining(now) === 0,
+            bomb: available && aiBomb?.remaining(now) === 0,
+          });
+          if (plan.skill && !rushLeft) {
+            aiSkills[plan.skill]?.cast(now);
+            aiCastAt = now + (difficulty === 'easy' ? 4500 : 3000);
+            aiAttackCooldown = Math.max(aiAttackCooldown, .75);
+          }
+          const rushing = plan.action === 'rush' && !casting();
+          if (!rushing || distance <= punch.range) rushLeft = 0;
+          if (rushing && distance > 6 && distance < 18 && dodge.startRush()) {
+            rushLeft = DASH_DURATION_SECONDS;
+          }
+          const stride = movementDistance(dt, rushLeft) * WORLD_UNITS_PER_METER;
+          if (rushLeft) aiAura.material.opacity = .85;
+          rushLeft = Math.max(0, rushLeft - dt);
+          if (rushing) {
+            pos.addScaledVector(toward, Math.min(stride, Math.max(0, distance - 3)));
+          } else if (!aiBeam?.firing()) {
+            const backing = aiBomb?.charging() ? distance < spirit.range - 5 : (plan.action === 'retreat' && distance < plan.target);
+            const desired = aiBomb?.charging() ? spirit.range - 5 : plan.target;
+            const radial = backing ? -1 : THREE.MathUtils.clamp((distance - desired) / 3, -1, 1);
+            const lateral = Math.sqrt(1 - radial * radial);
+            const step = (side: number) => new THREE.Vector3(
+              radial * toward.x - side * lateral * toward.z, 0,
+              radial * toward.z + side * lateral * toward.x);
+            const blocked = (v: THREE.Vector3) =>
+              Math.abs(pos.x + stride * v.x) > 68 || Math.abs(pos.z + stride * v.z) > 68;
+            let direction = step(orbitSide);
+            if (blocked(direction)) {
+              direction = step(-orbitSide);
+              if (!blocked(direction)) orbitSide *= -1;
+              else direction.set(-pos.x, 0, -pos.z).normalize();
+            }
+            pos.addScaledVector(direction, stride);
+          }
+          pos.x = THREE.MathUtils.clamp(pos.x, -68, 68);
+          pos.z = THREE.MathUtils.clamp(pos.z, -68, 68);
+        }
+        if (!evasion && now >= stunnedUntil && player.position.distanceTo(opponent.position) < punch.range && !casting() && mode === 'ai' && aiAttackCooldown <= 0) {
           aiAttackCooldown = stats.cooldown;
           game.current.playerHp = Math.max(0, game.current.playerHp - stats.damage);
           const now = performance.now(); makeSwing(opponentArms, aiPunchSequence, now); aiPunchSequence++;
           playerHitReact = .22; playerFlash.opacity = .48;
           const towardPlayer = player.position.clone().sub(opponent.position); towardPlayer.y = 0; towardPlayer.normalize();
-          player.position.addScaledVector(towardPlayer, .18);
+          if (!beamLocked) player.position.addScaledVector(towardPlayer, .18);
           spawnImpact(now, player.position.clone().add(new THREE.Vector3(0, 1.18, 0)), towardPlayer, '#ff6874', stats.damage);
           if (game.current.playerHp <= 0) { game.current.winner = 'Bạn đã thua'; setWinner('Bạn đã thua'); onExitPointer(); }
         }
