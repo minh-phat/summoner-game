@@ -1,3 +1,4 @@
+import type { SkillAudio } from './skillAudio';
 import { spirit } from './combatStats';
 import * as THREE from 'three';
 import { chest, hitRadius, type SkillAim } from './skillAim';
@@ -66,6 +67,7 @@ export function createSpiritBomb(
   ambient: THREE.HemisphereLight,
   sun: THREE.DirectionalLight,
   aim: SkillAim,
+  audio: SkillAudio,
 ) {
   const root = new THREE.Group();
   root.visible = false;
@@ -265,6 +267,7 @@ export function createSpiritBomb(
   return {
     cast(now: number) {
       if (now < ready || root.visible) return;
+      audio.sound?.gather(growthAt, holdAt, spirit.release);
       start = now;
       ready = now + spirit.cooldownMs;
       flight = 0;
@@ -291,6 +294,7 @@ export function createSpiritBomb(
       if (!root.visible) return;
       const t = (now - start) / 1000;
       if ((ended && impact < 0) || (impact >= 0 && t - impact >= 1.25)) {
+        audio.sound?.stopBomb();
         root.visible = false;
         ambient.intensity = initialAmbient;
         sun.intensity = initialSun;
@@ -312,6 +316,7 @@ export function createSpiritBomb(
           origin.copy(ball.position);
           destination.copy(aim());
           flight = spirit.delay + origin.distanceTo(destination) / spirit.divisor;
+          audio.sound?.throwBomb(flight);
         }
       }
       const airTime = t - releaseAt;
@@ -323,6 +328,7 @@ export function createSpiritBomb(
         const contact = closest.distanceTo(target) <= hitRadius + orbRadius;
         ball.position.copy(contact ? closest : segment.end);
         if (contact || airTime >= flight || ball.position.y <= orbRadius) {
+          audio.sound?.explosion();
           impact = t;
           if (ball.position.distanceTo(target) <= blastRadius)
             onHit(target, target.clone().sub(origin).normalize());

@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { ArrowBackRounded, ArrowForwardRounded, CloseRounded, FavoriteRounded, LockRounded } from '@mui/icons-material';
 import { botAim, cameraAim } from './skillAim';
 import { createDodge } from './aiDodge';
+import { createSkillAudio, type SkillAudio } from './skillAudio';
 import { createSpiritBomb } from './spiritBomb';
 import { beamRange, createBeam, createVolley } from './energyBlast';
 import SummonCharacter, { buildCharacter, type CharacterKind } from './SummonCharacter';
@@ -140,6 +141,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
   const [bombTime, setBombTime] = useState(0);
   const [beamTime, setBeamTime] = useState(0);
   const [kiTime, setKiTime] = useState(0);
+  const audioRef = useRef<SkillAudio | null>(null);
+  const [muted, setMuted] = useState(false);
   const [locked, setLocked] = useState(false);
 
   useEffect(() => {
@@ -182,13 +185,15 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const playerFlash = makeHitFlash(player); const opponentFlash = makeHitFlash(opponent);
     const aim = cameraAim(camera, player.position, opponent.position);
     const bot = botAim(player.position, difficulty === 'easy' ? .32 : .16);
-    const volley = playerKind === 'goku' ? createVolley(scene, aim) : null;
-    const beam = volley ? createBeam(scene, cameraAim(camera, player.position, opponent.position, beamRange)) : null;
-    const bomb = volley ? createSpiritBomb(scene, camera, ambient, sun, cameraAim(camera, player.position, opponent.position, spirit.range)) : null;
+    const audio = createSkillAudio();
+    audioRef.current = audio;
+    const volley = playerKind === 'goku' ? createVolley(scene, aim, audio) : null;
+    const beam = volley ? createBeam(scene, cameraAim(camera, player.position, opponent.position, beamRange), audio) : null;
+    const bomb = volley ? createSpiritBomb(scene, camera, ambient, sun, cameraAim(camera, player.position, opponent.position, spirit.range), audio) : null;
     const dodge = mode === 'ai' && volley ? createDodge(difficulty === 'easy') : null;
     const beamArms = beam ? [-1, 1].map(() => makePunchArm(playerKind)) : [];
     beamArms.forEach(arm => player.add(arm));
-    const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim) : null;
+    const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim, audio, true) : null;
     let aiCastAt = performance.now() + (difficulty === 'easy' ? 1400 : 950);
     let playerStunnedUntil = 0;
     let stunnedUntil = 0;
@@ -242,6 +247,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       pitch = THREE.MathUtils.clamp(pitch + event.movementY * .0018, -.1, .85);
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.repeat) audio.unlock();
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
       keys.add(event.code.toLowerCase());
       if (performance.now() < playerStunnedUntil) return;
@@ -280,6 +286,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
+      audio.unlock();
       if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock?.()?.catch(() => { /* Drag still works without pointer lock. */ });
       attack();
     };
@@ -427,6 +434,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     };
     animate();
     return () => {
+      audio.dispose();
+      audioRef.current = null;
       cancelAnimationFrame(animationId); observer.disconnect(); renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('pointerlockchange', setPointer); document.removeEventListener('mousemove', onPointerMove);
       window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); onExitPointer();
@@ -445,7 +454,10 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
 
   return <div className="arena-shell">
     <div className="arena-canvas" ref={mount} />
-    <div className="arena-topline"><button className="arena-exit" onClick={onExit}><CloseRounded /> <span>Thoát trận</span></button><div className="arena-location"><b>{map === 'forest' ? 'RỪNG CỔ THỤ' : 'PHỐ CỔ KAMI'}</b><small>{mode === 'training' ? 'PHÒNG TEST CHIÊU THỨC' : `ĐẤU VỚI AI · ${difficulty === 'easy' ? 'DỄ' : 'THƯỜNG'}`}</small></div><div className="arena-pause-label">✦ TRẬN ĐẤU</div></div>
+    <div className="arena-topline"><button className="arena-exit" onClick={onExit}><CloseRounded /> <span>Thoát trận</span></button><div className="arena-location"><b>{map === 'forest' ? 'RỪNG CỔ THỤ' : 'PHỐ CỔ KAMI'}</b><small>{mode === 'training' ? 'PHÒNG TEST CHIÊU THỨC' : `ĐẤU VỚI AI · ${difficulty === 'easy' ? 'DỄ' : 'THƯỜNG'}`}</small></div><button className="arena-pause-label" style={{ cursor: 'pointer' }} aria-pressed={muted} aria-label="Tắt âm thanh chiêu thức" onClick={() => {
+      audioRef.current?.mute(!muted);
+      setMuted(!muted);
+    }}>{muted ? '🔇 ĐÃ TẮT' : '🔊 ÂM THANH'}</button></div>
     <div className="arena-hud">
       <div className="arena-health-card"><div className="arena-health-heading"><span className="arena-avatar">{characterInfo[playerKind].emoji}</span><span><b>BẠN · {characterInfo[playerKind].name}</b><small>{characterInfo[playerKind].title}</small></span><strong>{health.player}</strong></div><div className="health-track"><span className="health-fill player-health" style={{ width: `${health.player}%` }} /></div></div>
       <div className="arena-vs">VS</div>

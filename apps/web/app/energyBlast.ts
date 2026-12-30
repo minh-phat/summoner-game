@@ -1,3 +1,4 @@
+import type { SkillAudio } from './skillAudio';
 import { createBeamEffects } from './beamEffects';
 import { ki, ray as beamStats } from './combatStats';
 import { chest, hitRadius, type SkillAim } from './skillAim';
@@ -44,7 +45,7 @@ function paintEnergy(palette: typeof kiPalette, burst: boolean) {
 const speed = ki.speed;
 const flightTime = ki.range / speed;
 
-export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPalette) {
+export function createVolley(scene: THREE.Scene, aim: SkillAim, audio: SkillAudio, ai = false, palette = kiPalette) {
   const orb = paintEnergy(palette, false);
   const burst = paintEnergy(palette, true);
   // Keep the sprites in the scene pool so arena teardown disposes their maps.
@@ -118,6 +119,7 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
         shot.age = 0;
         shot.hit = false;
         shot.root.visible = true;
+        audio.sound?.laser(index, ai);
         nextAt = now + ki.intervalMs;
         index++;
       }
@@ -140,10 +142,12 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
             root.position.copy(closest).addScaledVector(velocity, -0.55);
             shot.hit = true;
             shot.age = 0;
+            audio.sound?.impact(false, ai);
             onHit(root.position, velocity);
           } else {
             root.position.copy(segment.end);
             if (groundHit) {
+              audio.sound?.impact(true, ai);
               shot.hit = true;
               shot.age = 0;
             }
@@ -170,7 +174,7 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
 
 export const beamRange = beamStats.range;
 
-export function createBeam(scene: THREE.Scene, aim: SkillAim) {
+export function createBeam(scene: THREE.Scene, aim: SkillAim, audio: SkillAudio) {
   const root = new THREE.Group();
   root.visible = false;
   scene.add(root);
@@ -214,6 +218,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
       if (now < readyAt) return;
       readyAt = now + beamStats.cooldownMs;
       hits = 0; released = false; lastHit = -Infinity;
+      audio.sound?.chargeBeam(charge / 1000);
       releaseAt = now + charge;
       nextHit = releaseAt;
       root.visible = true;
@@ -228,6 +233,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
       onHit: (point: THREE.Vector3, direction: THREE.Vector3) => void) {
       const elapsed = now - releaseAt;
       if (root.visible && (ended || elapsed >= duration)) {
+        audio.sound?.stopBeam();
         if (released) fx.finish(now);
         root.visible = false;
       }
@@ -249,6 +255,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
       }
       if (!released) {
         released = true;
+        audio.sound?.fireBeam(duration / 1000);
         fx.release(now, root.position.clone().addScaledVector(direction, .95), direction, caster.y < .15);
       }
       shaft.visible = tip.visible = true;
@@ -265,6 +272,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
           nextHit = now + hitInterval;
           hits++;
           lastHit = now;
+          audio.sound?.beamHit(hits === beamStats.count);
           fx.hit(now, contact, direction, hits === beamStats.count, enemy.y < .15);
           onHit(contact, direction);
         }
