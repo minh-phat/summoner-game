@@ -6,13 +6,14 @@ import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
 import { AutoAwesomeRounded, CloseRounded, SettingsRounded, EmailRounded, DiamondRounded } from '@mui/icons-material';
 import './sky.css';
+import Roster from './Roster';
 import MatchExperience from './MatchExperience';
 
 function Icon({ cell }: { cell: number }) {
   return <span aria-hidden="true" className="sky-icon" style={{ backgroundPosition: `${cell % 3 * 50}% ${Math.floor(cell / 3) * 50}%` }} />;
 }
 
-type Panel = 'shop' | 'summon' | 'account' | 'info' | null;
+type Panel = 'roster' | 'shop' | 'summon' | 'account' | 'info' | null;
 
 export default function Home() {
   const [panel, setPanel] = useState<Panel>(null);
@@ -52,7 +53,7 @@ export default function Home() {
       <button className="sky-power" aria-label="Sức mạnh đội hình 2,550" onClick={openPlay}>⚔　2,550</button>
       <nav className="sky-nav" aria-label="Điều hướng game">
         <div>
-          <button onClick={() => open('summon')}><Icon cell={3} />Linh thú</button>
+          <button onClick={() => open('roster')}><Icon cell={3} />Nhân vật</button>
           <button onClick={openPlay}><Icon cell={4} />Đội hình</button>
           <button onClick={() => open('summon')}><Icon cell={5} />Triệu hồi</button>
           <button onClick={() => open('shop')}><Icon cell={6} />Shop</button>
@@ -60,7 +61,8 @@ export default function Home() {
         <button className="sky-play" onClick={openPlay}>VÀO TRẬN</button>
       </nav>
 
-      <Dialog open={panel !== null} onClose={() => setPanel(null)} maxWidth="sm" fullWidth PaperProps={{ className: 'kami-dialog' }}>
+      {panel === 'roster' && <Roster onClose={() => setPanel(null)} />}
+      <Dialog open={panel !== null && panel !== 'roster'} onClose={() => setPanel(null)} maxWidth="sm" fullWidth PaperProps={{ className: 'kami-dialog' }}>
         <button className="dialog-close" onClick={() => setPanel(null)} aria-label="Đóng"><CloseRounded /></button>
         <DialogContent className="dialog-content">
           {panel === 'shop' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">GÓC MUA SẮM KAMI</div><h2>Shop <em>nhà mình.</em></h2><p>Số dư hiện tại: <b>12,480 vàng</b> · <b>320 đá phép</b></p><div className="shop-placeholder"><span>🛍️</span><b>Cửa hàng đang chuẩn bị</b><small>Vật phẩm và gói quà sẽ sớm được cập nhật.</small></div></>}

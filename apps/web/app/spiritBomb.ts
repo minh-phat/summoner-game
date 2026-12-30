@@ -1,13 +1,14 @@
+import { spirit } from './combatStats';
 import * as THREE from 'three';
 import { chest, hitRadius, type SkillAim } from './skillAim';
 import { kiPalette } from './energyBlast';
 
 const smooth = THREE.MathUtils.smoothstep;
 const growthAt = 1.1;
-const holdAt = 2.6;
-const releaseAt = holdAt + 0.22;
+const holdAt = spirit.hold;
+const releaseAt = holdAt + spirit.release;
 const orbRadius = 2.8;
-const blastRadius = 10.5;
+const blastRadius = spirit.radius;
 const white = '#ffffff';
 
 const vertexShader = `
@@ -265,7 +266,7 @@ export function createSpiritBomb(
     cast(now: number) {
       if (now < ready || root.visible) return;
       start = now;
-      ready = now + 16000;
+      ready = now + spirit.cooldownMs;
       flight = 0;
       impact = -1;
       root.visible = true;
@@ -310,7 +311,7 @@ export function createSpiritBomb(
         else {
           origin.copy(ball.position);
           destination.copy(aim());
-          flight = 0.32 + origin.distanceTo(destination) / 56;
+          flight = spirit.delay + origin.distanceTo(destination) / spirit.divisor;
         }
       }
       const airTime = t - releaseAt;

@@ -1,0 +1,48 @@
+.roster.MuiPaper-root {
+  width: min(760px, 95vw);
+  margin: 0;
+  max-height: 91dvh;
+  background: linear-gradient(135deg,#273957,#191729);
+  border: 2px solid #ebc787;
+  border-radius: 22px;
+  color: #fff4d9;
+  font-family: var(--body);
+  overflow: hidden;
+}
+.roster header,.roster h4,.roster-grid b,.hero-summary { display:flex; align-items:center; gap:12px; }
+.roster header { padding:10px 16px; border-bottom:1px solid #ffe0a647; }
+.roster button { cursor:pointer; border:1px solid #ebc78777; border-radius:50%; }
+.roster button:hover,.roster button:focus-visible { background-color:#43516f; outline-color:#ffda89; }
+.roster header button { width:40px; height:40px; display:grid; place-items:center; }
+.roster h2,.roster h3,.roster-grid strong { font:bold 25px Georgia,serif; flex:1; }
+.roster-body { overflow:auto; padding:clamp(14px,3vw,26px); }
+.roster-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+.roster-grid button {
+  display:flex; flex-direction:column; align-items:center; gap:6px;
+  background:radial-gradient(ellipse at top,#ec9e393b,transparent 72%),#ffffff08;
+  border-radius:18px; padding:22px 8px;
+}
+.roster-grid button:nth-child(2) { background-image:radial-gradient(ellipse at top,#538cff57,transparent 72%); }
+.roster-grid b { margin-top:14px; color:#ffda89; gap:0; }
+.roster-grid span { font-size:54px; }
+.roster small,.roster p,.roster dt { color:#ccd8eb; font-size:14px; line-height:1.55; }
+.hero-summary { flex-wrap:wrap; }
+.hero-summary span { font-size:30px; }
+.roster dl { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; flex:1 1 320px; }
+.roster dl div { background:#10172c88; border-radius:10px; padding:8px; text-align:center; }
+.roster dd { font-weight:800; color:#ffdc90; }
+.roster h3 { margin:22px 0 4px; font-size:21px; }
+.roster article { margin-top:14px; padding:15px; background:#ffffff09; border-radius:14px; border:1px solid #ffffff24; }
+.roster h4 { font-size:19px; font-weight:800; }
+.roster kbd { background:#fbd890; color:#2c2440; font:bold 14px var(--body); padding:4px 10px; border-radius:7px; }
+.roster article p { margin:7px 0 12px; }
+@media(max-width:600px) {
+  .roster-grid { grid-template-columns:1fr; }
+  .roster-grid button { padding:12px; gap:2px; }
+  .roster-grid span { font-size:34px; }
+  .roster-grid b { margin-top:4px; }
+  .roster article dl { grid-auto-flow:row; grid-template-columns:1fr 1fr; }
+  .roster h2 { font-size:20px; }
+  .roster dt { font-size:12px; }
+  .roster dd { font-size:14px; }
+}

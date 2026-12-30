@@ -1,3 +1,4 @@
+import { ki, ray as beamStats } from './combatStats';
 import { chest, hitRadius, type SkillAim } from './skillAim';
 import * as THREE from 'three';
 
@@ -39,14 +40,14 @@ function paintEnergy(palette: typeof kiPalette, burst: boolean) {
   return texture;
 }
 
-const speed = 36;
-const flightTime = 40 / speed;
+const speed = ki.speed;
+const flightTime = ki.range / speed;
 
 export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPalette) {
   const orb = paintEnergy(palette, false);
   const burst = paintEnergy(palette, true);
   // Keep the sprites in the scene pool so arena teardown disposes their maps.
-  const shots = Array.from({ length: 3 }, () => {
+  const shots = Array.from({ length: ki.count }, () => {
     const root = new THREE.Group();
     scene.add(root);
     root.visible = false;
@@ -72,7 +73,7 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
   return {
     cast(now: number) {
       if (now < readyAt) return;
-      readyAt = now + 3000;
+      readyAt = now + ki.cooldownMs;
       nextAt = now;
       index = 0;
     },
@@ -116,7 +117,7 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
         shot.age = 0;
         shot.hit = false;
         shot.root.visible = true;
-        nextAt = now + 155;
+        nextAt = now + ki.intervalMs;
         index++;
       }
       for (const shot of shots) {
@@ -166,7 +167,7 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
   };
 }
 
-export const beamRange = 40;
+export const beamRange = beamStats.range;
 
 export function createBeam(scene: THREE.Scene, aim: SkillAim) {
   const root = new THREE.Group();
@@ -201,13 +202,13 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
   let readyAt = 0;
   let releaseAt = 0;
   let nextHit = 0;
-  const charge = 650;
-  const duration = 3000;
-  const hitInterval = duration / 5;
+  const charge = beamStats.chargeMs;
+  const duration = beamStats.durationMs;
+  const hitInterval = duration / beamStats.count;
   return {
     cast(now: number) {
       if (now < readyAt) return;
-      readyAt = now + 8000;
+      readyAt = now + beamStats.cooldownMs;
       releaseAt = now + charge;
       nextHit = releaseAt;
       root.visible = true;
@@ -234,7 +235,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
       const width = (1 + .06 * Math.sin(frame * 2)) * Math.min(1, (duration - elapsed) / 140);
       source.scale.setScalar(2.1 * width);
       const range = direction.y < 0 ? -root.position.y / direction.y : Infinity;
-      let length = Math.min(beamRange, range, 2 + elapsed * .2);
+      let length = Math.min(beamRange, range, 2 + elapsed * beamStats.speed / 1000);
       const target = chest(enemy);
       ray.closestPointToPoint(target, contact);
       const distance = contact.distanceTo(root.position);
