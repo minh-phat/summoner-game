@@ -186,6 +186,8 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const beam = volley ? createBeam(scene, cameraAim(camera, player.position, opponent.position, beamRange)) : null;
     const bomb = volley ? createSpiritBomb(scene, camera, ambient, sun, cameraAim(camera, player.position, opponent.position, spirit.range)) : null;
     const dodge = mode === 'ai' && volley ? createDodge(difficulty === 'easy') : null;
+    const beamArms = beam ? [-1, 1].map(() => makePunchArm(playerKind)) : [];
+    beamArms.forEach(arm => player.add(arm));
     const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim) : null;
     let aiCastAt = performance.now() + (difficulty === 'easy' ? 1400 : 950);
     let playerStunnedUntil = 0;
@@ -418,6 +420,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
       player.scale.setScalar(1 + playerHitReact * .34); opponent.scale.setScalar(1 + opponentHitReact * .38);
       playerFlash.opacity = Math.min(playerFlash.opacity, playerHitReact * 2.2); opponentFlash.opacity = Math.min(opponentFlash.opacity, opponentHitReact * 2.2);
+      beam?.react(now, camera, player, opponent, beamArms);
       renderer.render(scene, camera);
       if (now > publishAt) { publishAt = now + 90; if (bomb) setBombTime(Math.ceil(bomb.remaining(now) / 100) / 10); if (beam) setBeamTime(Math.ceil(beam.remaining(now) / 100) / 10); if (volley) setKiTime(Math.ceil(volley.remaining(now) / 100) / 10); setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
       animationId = requestAnimationFrame(animate);

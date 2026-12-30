@@ -1,3 +1,4 @@
+import { createBeamEffects } from './beamEffects';
 import { ki, ray as beamStats } from './combatStats';
 import { chest, hitRadius, type SkillAim } from './skillAim';
 import * as THREE from 'three';
@@ -173,6 +174,8 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
   const root = new THREE.Group();
   root.visible = false;
   scene.add(root);
+  const fx = createBeamEffects(scene, root);
+  let hits = 0, lastHit = -Infinity, released = false;
   const orb = paintEnergy(kiPalette, false);
   const burst = paintEnergy(kiPalette, true);
   function flare(map: THREE.Texture) {
@@ -186,9 +189,10 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
   const shaft = new THREE.Group();
   root.add(shaft);
   // Draw the nested shells outside-in so the white core stays visible from either side.
-  const cylinder = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true).translate(0, .5, 0);
+  const sides = 20, rows = 64;
+  const cylinder = new THREE.CylinderGeometry(1, 1, 1, sides, rows, true).translate(0, .5, 0);
   [kiPalette.ink, kiPalette.edge, kiPalette.light, '#fff'].forEach((color, i) => {
-    const layer = new THREE.Mesh(cylinder, new THREE.MeshBasicMaterial({
+    const layer = new THREE.Mesh(cylinder.clone(), new THREE.MeshBasicMaterial({
       color, transparent: true, depthWrite: false, fog: false,
     }));
     layer.renderOrder = 10 + i;
@@ -209,6 +213,7 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
     cast(now: number) {
       if (now < readyAt) return;
       readyAt = now + beamStats.cooldownMs;
+      hits = 0; released = false; lastHit = -Infinity;
       releaseAt = now + charge;
       nextHit = releaseAt;
       root.visible = true;
@@ -216,24 +221,38 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
     },
     firing: () => root.visible,
     remaining: (now: number) => Math.max(0, readyAt - now),
+    react(now: number, camera: THREE.Camera, player: THREE.Group, opponent: THREE.Group, arms: THREE.Group[]) {
+      fx.react(now, now - releaseAt, root.visible, camera, player, opponent, arms, direction);
+    },
     update(now: number, caster: THREE.Vector3, enemy: THREE.Vector3, ended: boolean,
       onHit: (point: THREE.Vector3, direction: THREE.Vector3) => void) {
       const elapsed = now - releaseAt;
-      if (ended || elapsed >= duration) root.visible = false;
+      if (root.visible && (ended || elapsed >= duration)) {
+        if (released) fx.finish(now);
+        root.visible = false;
+      }
+      fx.tick(now);
       if (!root.visible) return;
       root.position.copy(chest(caster));
       direction.subVectors(aim(), root.position).normalize();
-      const frame = Math.floor(now / 55);
+      const age = now - lastHit;
+      const visualTime = hits === beamStats.count ? now - Math.min(age, 60) : now;
+      const frame = Math.floor(visualTime / 55);
       source.material.rotation = frame * .39;
       source.position.copy(direction).multiplyScalar(.95);
       if (elapsed < 0) {
-        source.scale.setScalar(.35 + 1.65 * (1 + elapsed / charge) ** 2);
+        const progress = 1 + elapsed / charge;
+        const size = (.35 + 1.85 * progress ** 2) * (1 - .48 * THREE.MathUtils.smoothstep(elapsed, -70, 0));
+        source.scale.setScalar(size);
+        fx.flow(now, direction, 0, size / 2, true, false);
         return;
+      }
+      if (!released) {
+        released = true;
+        fx.release(now, root.position.clone().addScaledVector(direction, .95), direction, caster.y < .15);
       }
       shaft.visible = tip.visible = true;
       shaft.quaternion.setFromUnitVectors(up, direction);
-      const width = (1 + .06 * Math.sin(frame * 2)) * Math.min(1, (duration - elapsed) / 140);
-      source.scale.setScalar(2.1 * width);
       const range = direction.y < 0 ? -root.position.y / direction.y : Infinity;
       let length = Math.min(beamRange, range, 2 + elapsed * beamStats.speed / 1000);
       const target = chest(enemy);
@@ -244,12 +263,35 @@ export function createBeam(scene: THREE.Scene, aim: SkillAim) {
         length = distance;
         if (now >= nextHit) {
           nextHit = now + hitInterval;
+          hits++;
+          lastHit = now;
+          fx.hit(now, contact, direction, hits === beamStats.count, enemy.y < .15);
           onHit(contact, direction);
         }
       }
+      const final = hits === beamStats.count;
+      const phase = Math.max(0, now - lastHit - (final ? 60 : 0));
+      const surge = Math.max(0, 1 - phase / 360);
+      const launch = Math.max(0, 1 - elapsed / 150);
+      const width = (1 + .6 * launch ** 2 + (final ? .62 : .12) * surge) * Math.min(1, (duration - elapsed) / 140);
+      source.scale.setScalar(2.1 * width);
+      // Deform the four shells independently, propagating each confirmed hit down the beam.
+      shaft.children.forEach((mesh, i) => {
+        const pos = (mesh as THREE.Mesh).geometry.getAttribute('position');
+        const base = cylinder.getAttribute('position');
+        for (let row = 0; row <= rows; row++) {
+          const y = 1 - row / rows;
+          const wave = Math.max(0, 1 - Math.abs(y - phase / 230) * 5);
+          const radius = 1 + .32 * wave ** 2 + (.075 - i * .014) * Math.sin(y * length * 3 - visualTime * .03 + i);
+          for (let j = row * (sides + 1); j < (row + 1) * (sides + 1); j++)
+            pos.setXYZ(j, base.getX(j) * radius, y, base.getZ(j) * radius);
+        }
+        pos.needsUpdate = true;
+      });
+      fx.flow(visualTime, direction, length, width, false, hit);
       shaft.scale.set(width, length, width);
       source.position.setLength(Math.min(.95, length));
-      tip.position.copy(direction).multiplyScalar(length);
+      tip.position.copy(direction).multiplyScalar(hit ? Math.max(0, length - .82) : length);
       tip.material.rotation = -frame * .39;
       tip.scale.setScalar((hit || length === range ? 3.3 : 1.65) * width);
     },
