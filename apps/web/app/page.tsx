@@ -4,66 +4,68 @@ import { useState } from 'react';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogContent from '@mui/material/DialogContent';
-import { ArrowForwardRounded, AutoAwesomeRounded, CloseRounded, LocalMallRounded, MenuRounded } from '@mui/icons-material';
-import SummonCharacter from './SummonCharacter';
+import { AutoAwesomeRounded, CloseRounded, SettingsRounded, EmailRounded, DiamondRounded } from '@mui/icons-material';
+import './sky.css';
 import MatchExperience from './MatchExperience';
 
-const creatures = [
-  { name: 'Naruto', type: 'Nhẫn giả Lá', kind: 'naruto' as const, color: 'gold', rarity: 'HIẾM', level: 12, power: 980 },
-  { name: 'Songoku', type: 'Chiến binh Saiyan', kind: 'goku' as const, color: 'rose', rarity: 'HIẾM', level: 12, power: 1_080 },
-];
+function Icon({ cell }: { cell: number }) {
+  return <span aria-hidden="true" className="sky-icon" style={{ backgroundPosition: `${cell % 3 * 50}% ${Math.floor(cell / 3) * 50}%` }} />;
+}
 
 type Panel = 'shop' | 'summon' | 'account' | 'info' | null;
 
 export default function Home() {
   const [panel, setPanel] = useState<Panel>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const [matchOpen, setMatchOpen] = useState(false);
 
-  const open = (next: Panel) => { setMenuOpen(false); setNotice(''); setPanel(next); };
-  const openPlay = () => { setMenuOpen(false); setPanel(null); setMatchOpen(true); };
+  const open = (next: Panel) => { setNotice(''); setPanel(next); };
+  const openPlay = () => { setPanel(null); setMatchOpen(true); };
   const comingSoon = (message: string) => { setNotice(message); setPanel('info'); };
 
   return (
-    <main className="dashboard-page">
-      <header className="game-topbar" id="home">
-        <button className="game-player" onClick={() => open('account')}><span className="game-player-avatar">🧑🏻‍🚀</span><span className="game-player-copy"><b>MINH ANH</b><small>NHÀ TRIỆU HỒI · CẤP 12</small></span><span className="game-level">12</span></button>
-        <div className="game-resources"><button onClick={() => open('shop')}><span className="hud-coin">✦</span><b>12,480</b><i>+</i></button><button onClick={() => open('shop')}><span className="hud-gem">◆</span><b>320</b><i>+</i></button><button className="hud-icon-button" onClick={() => open('account')} aria-label="Thông báo">♟<em>1</em></button><button className="hud-icon-button" onClick={() => comingSoon('Hòm thư sẽ sớm có mặt.')} aria-label="Hòm thư">✉</button><button className="hud-icon-button" onClick={() => open('account')} aria-label="Cài đặt">⚙</button></div>
-        <button className="mobile-menu game-menu-button" aria-label="Mở menu" onClick={() => setMenuOpen(!menuOpen)}><MenuRounded /></button>
+    <main className="sky-home" id="home">
+      <header className="sky-header">
+        <button className="sky-profile" onClick={() => open('account')}>
+          <Icon cell={7} /><span>Minh Anh<small>Lv.12</small></span>
+        </button>
+        <h1>KAMI</h1>
+        <div className="sky-wallet">
+          <button onClick={() => open('shop')} aria-label="12,480 vàng"><i>✦</i>12,480</button>
+          <button onClick={() => open('shop')} aria-label="320 đá phép"><DiamondRounded />320</button>
+          <button onClick={() => comingSoon('Hòm thư sẽ sớm có mặt.')} aria-label="Hòm thư"><EmailRounded /></button>
+          <button onClick={() => open('account')} aria-label="Cài đặt"><SettingsRounded /></button>
+        </div>
       </header>
 
-      <section className="game-lobby">
-        <aside className={`game-rail ${menuOpen ? 'game-rail-open' : ''}`}>
-          <button className="rank-card" onClick={() => comingSoon('Thông tin xếp hạng sẽ sớm có mặt.')}><small>✦ MÙA GIẢI · 08 NGÀY 18 GIỜ</small><span className="rank-emblem">Ⅱ</span><b>BẠCH KIM II</b><span className="rank-alert">!</span></button>
-          <button className="rail-shop" onClick={() => open('shop')}><LocalMallRounded /><b>SHOP</b><span>!</span></button>
-          <button className="rail-summon" onClick={() => open('summon')}><AutoAwesomeRounded /><b>TRIỆU HỒI</b></button>
-        </aside>
+      <aside className="sky-rail">
+        <button onClick={() => comingSoon('Bạch Kim II · Thông tin xếp hạng sẽ sớm có mặt.')}><Icon cell={0} /><span>Xếp hạng</span></button>
+        <button onClick={() => comingSoon('Quà tặng sẽ sớm có mặt.')}><Icon cell={1} /><span>Quà tặng</span></button>
+        <button onClick={openPlay}><Icon cell={2} /><span>Nhiệm vụ</span></button>
+        <button className="sky-event" onClick={() => comingSoon('Sự kiện mới sẽ sớm được công bố.')}><Icon cell={8} /><span>Sự kiện</span></button>
+      </aside>
 
-        <div className="lobby-stage">
-          <div className="lobby-sky" aria-hidden="true"><span className="lobby-moon">✹</span><span className="lobby-cloud cloud-one" /><span className="lobby-cloud cloud-two" /><span className="lobby-star star-one">✦</span><span className="lobby-star star-two">✧</span><span className="lobby-star star-three">✦</span></div>
-          <div className="stage-title"><span>ĐỘI HÌNH SẴN SÀNG</span><small>2 / 2 NHÂN VẬT</small></div>
-          <div className="stage-team">{creatures.map((creature, index) => <button className={`stage-character stage-char-${index + 1} ${creature.color}`} key={creature.name} onClick={() => comingSoon(`Thông tin chi tiết của ${creature.name} sẽ sớm có mặt.`)}><span className="stage-character-aura" /><SummonCharacter kind={creature.kind} /><span className="stage-character-name"><b>{creature.name}</b><small>LV. {creature.level} · {creature.type}</small></span></button>)}</div>
-          <div className="stage-platform"><span className="platform-gem">✦</span></div>
-          <button className="event-banner" onClick={() => comingSoon('Sự kiện mới sẽ sớm được công bố.')}><span className="event-illustration">🎆</span><span><small>ĐANG DIỄN RA</small><b>SỰ KIỆN KAMI</b><em>Khám phá phần thưởng giới hạn</em></span><ArrowForwardRounded /></button>
-          <div className="stage-power"><span>✧</span><b>ĐỘI HÌNH 2,550</b><small>POWER</small></div>
-        </div>
-
-        <nav className={`game-bottom-nav ${menuOpen ? 'bottom-nav-open' : ''}`} aria-label="Điều hướng game">
-          <button onClick={openPlay}><span>⌂</span><b>SẢNH</b></button><button onClick={openPlay}><span>▣</span><b>NHIỆM VỤ</b></button><button onClick={() => open('summon')}><span>✥</span><b>TRIỆU HỒI</b></button><button onClick={() => open('account')}><span>♙</span><b>NHÂN VẬT</b></button>
-          <div className="bottom-spacer" />
-          <button className="game-play-button" onClick={openPlay}><small>ĐỘI HÌNH 2,550 POWER</small><b>VÀO TRẬN!</b><span>CHỌN CHẾ ĐỘ CHƠI <ArrowForwardRounded /></span></button>
-        </nav>
+      <section aria-label="Linh thú" className="sky-pair">
+        <button aria-label="Rồng xanh" onClick={() => comingSoon('Thông tin Rồng xanh sẽ sớm có mặt.')} />
+        <button aria-label="Cáo lửa" onClick={() => comingSoon('Thông tin Cáo lửa sẽ sớm có mặt.')} />
       </section>
-
-      <div className="lobby-below"><span>✦ KAMI · THẾ GIỚI LINH THÚ</span><button onClick={() => open('summon')}>Bộ sưu tập <ArrowForwardRounded /></button></div>
+      <button className="sky-power" aria-label="Sức mạnh đội hình 2,550" onClick={openPlay}>⚔　2,550</button>
+      <nav className="sky-nav" aria-label="Điều hướng game">
+        <div>
+          <button onClick={() => open('summon')}><Icon cell={3} />Linh thú</button>
+          <button onClick={openPlay}><Icon cell={4} />Đội hình</button>
+          <button onClick={() => open('summon')}><Icon cell={5} />Triệu hồi</button>
+          <button onClick={() => open('shop')}><Icon cell={6} />Shop</button>
+        </div>
+        <button className="sky-play" onClick={openPlay}>VÀO TRẬN</button>
+      </nav>
 
       <Dialog open={panel !== null} onClose={() => setPanel(null)} maxWidth="sm" fullWidth PaperProps={{ className: 'kami-dialog' }}>
         <button className="dialog-close" onClick={() => setPanel(null)} aria-label="Đóng"><CloseRounded /></button>
         <DialogContent className="dialog-content">
           {panel === 'shop' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">GÓC MUA SẮM KAMI</div><h2>Shop <em>nhà mình.</em></h2><p>Số dư hiện tại: <b>12,480 vàng</b> · <b>320 đá phép</b></p><div className="shop-placeholder"><span>🛍️</span><b>Cửa hàng đang chuẩn bị</b><small>Vật phẩm và gói quà sẽ sớm được cập nhật.</small></div></>}
           {panel === 'summon' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">CÁNH CỬA TRIỆU HỒI</div><h2>Ai sẽ là người<br /><em>bạn tiếp theo?</em></h2><p>Bạn đang có <b>320 đá phép</b>. Những cuộc gặp gỡ mới đang chờ phía trước.</p><div className="summon-preview"><span>🌟</span><span>🐣</span><span>🌙</span></div><Button className="play-button dialog-action" onClick={() => comingSoon('Tính năng triệu hồi sẽ sớm được mở.')} startIcon={<AutoAwesomeRounded />}>Triệu hồi ngay</Button></>}
-          {panel === 'account' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">HỒ SƠ NHÀ TRIỆU HỒI</div><h2>Xin chào, <em>Minh Anh!</em></h2><div className="account-dialog-avatar">🧑🏻‍🚀</div><div className="account-details"><span>Tên tài khoản<b>Minh Anh</b></span><span>Cấp độ<b>12</b></span><span>Ngày tham gia<b>12/06/2025</b></span><span>Mã người chơi<b>KAMI-02481</b></span></div></>}
+          {panel === 'account' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">HỒ SƠ NHÀ TRIỆU HỒI</div><h2>Xin chào, <em>Minh Anh!</em></h2><div className="sky-portrait"><Icon cell={7} /></div><div className="account-details"><span>Tên tài khoản<b>Minh Anh</b></span><span>Cấp độ<b>12</b></span><span>Ngày tham gia<b>12/06/2025</b></span><span>Mã người chơi<b>KAMI-02481</b></span></div></>}
           {panel === 'info' && <><span className="dialog-sparkle">✧</span><div className="eyebrow">SẢNH KAMI</div><h2>Đang được<br /><em>chuẩn bị!</em></h2></>}
           {notice && <div className="dialog-notice" role="status">✦ {notice}</div>}
         </DialogContent>
