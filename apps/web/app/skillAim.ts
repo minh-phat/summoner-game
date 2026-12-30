@@ -9,12 +9,13 @@ export function chest(position: THREE.Vector3) {
   return center;
 }
 
-// Resolve the camera's center ray at launch. Keep the lateral offset of the
+// Resolve the camera's center ray when sampled. Keep the lateral offset of the
 // reticle even when it overlaps the edge of a fighter.
 export function cameraAim(
   camera: THREE.Camera,
   caster: THREE.Vector3,
   enemy: THREE.Vector3,
+  maxRange?: number,
 ): SkillAim {
   const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   return () => {
@@ -24,15 +25,21 @@ export function cameraAim(
     );
     const center = chest(enemy);
     const point = ray.closestPointToPoint(center, new THREE.Vector3());
-    const floor = ray.intersectPlane(ground, new THREE.Vector3());
+    let limit = ray.intersectPlane(ground, new THREE.Vector3());
+    // With an over-the-shoulder camera, converge at the actual end of the beam.
+    if (maxRange !== undefined) {
+      const end = ray.intersectSphere(new THREE.Sphere(chest(caster), maxRange), new THREE.Vector3());
+      if (end && (!limit || end.distanceToSquared(ray.origin) < limit.distanceToSquared(ray.origin)))
+        limit = end;
+    }
     const inFront = point.clone().sub(caster).dot(ray.direction) > 0;
     if (
       inFront &&
       point.distanceToSquared(center) <= hitRadius ** 2 &&
-      (!floor || point.distanceToSquared(ray.origin) < floor.distanceToSquared(ray.origin))
+      (!limit || point.distanceToSquared(ray.origin) < limit.distanceToSquared(ray.origin))
     )
       return point;
-    return floor ?? ray.at(60, point);
+    return limit ?? ray.at(60, point);
   };
 }
 

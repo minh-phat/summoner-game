@@ -165,3 +165,92 @@ export function createVolley(scene: THREE.Scene, aim: SkillAim, palette = kiPale
     },
   };
 }
+
+export const beamRange = 40;
+
+export function createBeam(scene: THREE.Scene, aim: SkillAim) {
+  const root = new THREE.Group();
+  root.visible = false;
+  scene.add(root);
+  const orb = paintEnergy(kiPalette, false);
+  const burst = paintEnergy(kiPalette, true);
+  function flare(map: THREE.Texture) {
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, fog: false }));
+    sprite.renderOrder = 16;
+    root.add(sprite);
+    return sprite;
+  }
+  const source = flare(orb);
+  const tip = flare(burst);
+  const shaft = new THREE.Group();
+  root.add(shaft);
+  // Draw the nested shells outside-in so the white core stays visible from either side.
+  const cylinder = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true).translate(0, .5, 0);
+  [kiPalette.ink, kiPalette.edge, kiPalette.light, '#fff'].forEach((color, i) => {
+    const layer = new THREE.Mesh(cylinder, new THREE.MeshBasicMaterial({
+      color, transparent: true, depthWrite: false, fog: false,
+    }));
+    layer.renderOrder = 10 + i;
+    layer.scale.set(.46 - i * .085, 1, .46 - i * .085);
+    shaft.add(layer);
+  });
+  const up = new THREE.Vector3(0, 1, 0);
+  const direction = new THREE.Vector3();
+  const ray = new THREE.Ray(root.position, direction);
+  const contact = new THREE.Vector3();
+  let readyAt = 0;
+  let releaseAt = 0;
+  let nextHit = 0;
+  const charge = 650;
+  const duration = 3000;
+  const hitInterval = duration / 5;
+  return {
+    cast(now: number) {
+      if (now < readyAt) return;
+      readyAt = now + 8000;
+      releaseAt = now + charge;
+      nextHit = releaseAt;
+      root.visible = true;
+      shaft.visible = tip.visible = false;
+    },
+    firing: () => root.visible,
+    remaining: (now: number) => Math.max(0, readyAt - now),
+    update(now: number, caster: THREE.Vector3, enemy: THREE.Vector3, ended: boolean,
+      onHit: (point: THREE.Vector3, direction: THREE.Vector3) => void) {
+      const elapsed = now - releaseAt;
+      if (ended || elapsed >= duration) root.visible = false;
+      if (!root.visible) return;
+      root.position.copy(chest(caster));
+      direction.subVectors(aim(), root.position).normalize();
+      const frame = Math.floor(now / 55);
+      source.material.rotation = frame * .39;
+      source.position.copy(direction).multiplyScalar(.95);
+      if (elapsed < 0) {
+        source.scale.setScalar(.35 + 1.65 * (1 + elapsed / charge) ** 2);
+        return;
+      }
+      shaft.visible = tip.visible = true;
+      shaft.quaternion.setFromUnitVectors(up, direction);
+      const width = (1 + .06 * Math.sin(frame * 2)) * Math.min(1, (duration - elapsed) / 140);
+      source.scale.setScalar(2.1 * width);
+      const range = direction.y < 0 ? -root.position.y / direction.y : Infinity;
+      let length = Math.min(beamRange, range, 2 + elapsed * .2);
+      const target = chest(enemy);
+      ray.closestPointToPoint(target, contact);
+      const distance = contact.distanceTo(root.position);
+      const hit = distance <= length && contact.distanceToSquared(target) <= (hitRadius + .2) ** 2;
+      if (hit) {
+        length = distance;
+        if (now >= nextHit) {
+          nextHit = now + hitInterval;
+          onHit(contact, direction);
+        }
+      }
+      shaft.scale.set(width, length, width);
+      source.position.setLength(Math.min(.95, length));
+      tip.position.copy(direction).multiplyScalar(length);
+      tip.material.rotation = -frame * .39;
+      tip.scale.setScalar((hit || length === range ? 3.3 : 1.65) * width);
+    },
+  };
+}
