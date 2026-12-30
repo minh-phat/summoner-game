@@ -3,6 +3,7 @@
 export function createSkillAudio() {
   let context: AudioContext | undefined;
   let mix: ReturnType<typeof skillMix> | undefined;
+  let opponentMix: typeof mix;
   let muted = false;
   function unlock() {
     if (muted || !window.AudioContext) return;
@@ -13,7 +14,9 @@ export function createSkillAudio() {
     if (context.state !== 'running') void context.resume().catch(() => {});
   }
   function volume() {
-    if (context && mix) mix.master.gain.setTargetAtTime(muted || document.hidden ? 0 : 1, context.currentTime, .012);
+    if (!context) return;
+    for (const channel of [mix, opponentMix])
+      channel?.master.gain.setTargetAtTime(muted || document.hidden ? 0 : 1, context.currentTime, .012);
   }
   document.addEventListener('visibilitychange', volume);
   return {
@@ -24,6 +27,15 @@ export function createSkillAudio() {
       volume();
     },
     get sound() { return mix; },
+    opponent: {
+      get sound() {
+        if (context && !opponentMix) {
+          opponentMix = skillMix(context);
+          volume();
+        }
+        return opponentMix;
+      },
+    },
     dispose() {
       document.removeEventListener('visibilitychange', volume);
       void context?.close();

@@ -67,7 +67,7 @@ export function createSpiritBomb(
   ambient: THREE.HemisphereLight,
   sun: THREE.DirectionalLight,
   aim: SkillAim,
-  audio: SkillAudio,
+  audio: Pick<SkillAudio, 'sound'>,
 ) {
   const root = new THREE.Group();
   root.visible = false;
@@ -275,6 +275,21 @@ export function createSpiritBomb(
       root.visible = true;
     },
     remaining: (now: number) => Math.max(0, ready - now),
+    incoming(position: THREE.Vector3, now: number, reaction: number) {
+      // The landing point is only observable once the ball leaves the caster.
+      const age = (now - start) / 1000 - releaseAt;
+      if (!root.visible || !flight || impact >= 0 || age < reaction) return null;
+      const target = chest(position);
+      const end = destination.y < orbRadius ? (origin.y - orbRadius) / (origin.y - destination.y) : 1;
+      const path = new THREE.Line3(origin, destination);
+      const near = Math.min(end, path.closestPointToPointParameter(target, true));
+      const contact = path.at(near, new THREE.Vector3()).distanceTo(target) <= hitRadius + orbRadius;
+      const fraction = contact ? near : end;
+      const offset = target.sub(path.at(fraction, new THREE.Vector3()));
+      if (offset.lengthSq() > blastRadius ** 2) return null;
+      const seconds = Math.max(0, flight * fraction ** (1 / 1.65) - age);
+      return { id: ready, offset, radius: blastRadius, seconds };
+    },
     charging: () => root.visible && !flight,
     pullback(now: number) {
       const t = (now - start) / 1000;

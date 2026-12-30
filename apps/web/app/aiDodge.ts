@@ -1,52 +1,79 @@
 import * as THREE from 'three';
-import type { createVolley } from './energyBlast';
+import { dashCooldownSeconds, DASH_DURATION_SECONDS, movementDistance } from './combatStats';
 
-type Volley = ReturnType<typeof createVolley>;
+// Each skill reports its own collision geometry. Offset points from the
+// closest dangerous point to the defender. Omit direction for radial areas.
+export interface ThreatSource {
+  incoming(position: THREE.Vector3, now: number, reaction: number): {
+    id: number;
+    seconds: number;
+    radius: number;
+    offset: THREE.Vector3;
+    direction?: THREE.Vector3;
+  } | null;
+}
 
-export function createDodge(easy: boolean, random = Math.random) {
+export function createDodge(easy: boolean, sources: ThreatSource[], random = Math.random) {
+  const decisions = new Map<ThreatSource, { id: number; evade: boolean }>();
   const side = new THREE.Vector3();
-  let lastVolley = -1;
   let remaining = 0;
-  let elapsed = 0;
-  let action: 'jump' | 'dash' | 'step' | null = null;
+  let dashLeft = 0;
+  let cooldown = 0;
+  const clamp = (v: number) => THREE.MathUtils.clamp(v, -68, 68);
+
   return {
-    get active() {
-      return action !== null;
-    },
-    update(dt: number, position: THREE.Vector3, volley: Volley, stunned: boolean) {
-      if (stunned && action !== 'jump') action = null;
-      if (!action && !stunned) {
-        const threat = volley.incoming(position, easy ? 0.135 : 0.075);
-        if (!threat || lastVolley === threat.volleyId) return;
-        // One decision per burst, independent of frame rate.
-        lastVolley = threat.volleyId;
-        if (random() >= (easy ? 0.45 : 0.8)) return;
-        const { direction, offset, seconds } = threat;
-        side.set(direction.z, 0, -direction.x).normalize();
-        const separation = side.dot(offset);
-        if (Math.abs(separation) < 0.08 ? random() < 0.5 : separation < 0) side.negate();
-        if (Math.abs(position.x + side.x * 5) > 68 || Math.abs(position.z + side.z * 5) > 68)
-          side.negate();
-        const roll = random();
-        action = seconds < 0.095 ? 'dash' : roll < 0.33 ? 'jump' : roll < 0.66 ? 'step' : 'dash';
-        remaining = action === 'jump' ? 0.8 : action === 'dash' ? 0.15 : 0.36;
-        elapsed = 0;
+    get active() { return remaining > 0; },
+    update(dt: number, now: number, position: THREE.Vector3, stunned: boolean) {
+      cooldown = Math.max(0, cooldown - dt);
+      if (stunned) {
+        remaining = dashLeft = 0;
+        return;
       }
-      if (!action) return;
-      const step = Math.min(dt, remaining);
-      remaining -= step;
-      elapsed += step;
-      if (action === 'jump') {
-        // Short evasive hop, peak 2.4 m, with a continuous landing.
-        position.y = Math.max(0, elapsed * (12 - 15 * elapsed));
-      } else {
-        position.addScaledVector(side, step * (action === 'dash' ? 32 : 10));
-        position.x = THREE.MathUtils.clamp(position.x, -68, 68);
-        position.z = THREE.MathUtils.clamp(position.z, -68, 68);
+      let danger: ReturnType<ThreatSource['incoming']> = null;
+      for (const source of sources) {
+        const threat = source.incoming(position, now, easy ? .22 : .105);
+        if (!threat) continue;
+        let decision = decisions.get(source);
+        if (decision?.id !== threat.id) {
+          decision = { id: threat.id, evade: random() < (easy ? .45 : .8) };
+          decisions.set(source, decision);
+        }
+        if (decision.evade && (!danger || threat.seconds < danger.seconds)) danger = threat;
       }
-      const current = action;
-      if (remaining <= 0) action = null;
-      return current;
+      if (danger && !dashLeft) {
+        const { direction, offset, radius, seconds } = danger;
+        const escape = direction
+          ? new THREE.Vector3(direction.z, 0, -direction.x)
+          : offset.clone().setY(0);
+        if (escape.lengthSq() < .0001) escape.set(1, 0, 0);
+        escape.normalize();
+        // Commit to one side while crossing a tracking beam.
+        if (!remaining || !direction) {
+          const reach = radius + 1;
+          const clearance = (sign: number) => {
+            const x = clamp(position.x + sign * escape.x * reach) - position.x;
+            const z = clamp(position.z + sign * escape.z * reach) - position.z;
+            return direction ? Math.abs((offset.x + x) * escape.x + (offset.z + z) * escape.z)
+              : Math.hypot(offset.x + x, offset.z + z);
+          };
+          if (clearance(-1) > clearance(1)) escape.negate();
+          side.copy(escape);
+        }
+        const needed = radius + .35 - side.dot(offset);
+        if (!cooldown && needed > movementDistance(seconds, 0)) {
+          dashLeft = DASH_DURATION_SECONDS;
+          cooldown = dashCooldownSeconds;
+        }
+        remaining = Math.max(remaining, dashLeft, .25, direction ? 0 : seconds + .06);
+      }
+      if (!remaining) return;
+      const action = dashLeft ? 'dash' : 'step';
+      position.addScaledVector(side, movementDistance(Math.min(dt, remaining), dashLeft));
+      position.x = clamp(position.x);
+      position.z = clamp(position.z);
+      remaining = Math.max(0, remaining - dt);
+      dashLeft = Math.max(0, dashLeft - dt);
+      return action;
     },
   };
 }

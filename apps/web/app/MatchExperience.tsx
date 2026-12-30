@@ -2,7 +2,7 @@
 
 import {
   characterInfo, maxHp, punch, dashCooldownSeconds, ki, ray, spirit, stunMs,
-  RUN_SPEED_METERS_PER_SECOND, DASH_SPEED_METERS_PER_SECOND, DASH_DURATION_SECONDS,
+  movementDistance, DASH_DURATION_SECONDS,
   JUMP_SPEED_METERS_PER_SECOND, GRAVITY_METERS_PER_SECOND_SQUARED,
 } from './combatStats';
 
@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { ArrowBackRounded, ArrowForwardRounded, CloseRounded, FavoriteRounded, LockRounded } from '@mui/icons-material';
 import { botAim, cameraAim } from './skillAim';
-import { createDodge } from './aiDodge';
+import { createDodge, type ThreatSource } from './aiDodge';
 import { createSkillAudio, type SkillAudio } from './skillAudio';
 import { createSpiritBomb } from './spiritBomb';
 import { beamRange, createBeam, createVolley } from './energyBlast';
@@ -187,20 +187,33 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     const bot = botAim(player.position, difficulty === 'easy' ? .32 : .16);
     const audio = createSkillAudio();
     audioRef.current = audio;
-    const volley = playerKind === 'goku' ? createVolley(scene, aim, audio) : null;
-    const beam = volley ? createBeam(scene, cameraAim(camera, player.position, opponent.position, beamRange), audio) : null;
-    const bomb = volley ? createSpiritBomb(scene, camera, ambient, sun, cameraAim(camera, player.position, opponent.position, spirit.range), audio) : null;
-    const dodge = mode === 'ai' && volley ? createDodge(difficulty === 'easy') : null;
+    // All equipped attacks expose their danger geometry through incoming().
+    const equipped = playerKind === 'goku' ? {
+      volley: createVolley(scene, aim, audio),
+      beam: createBeam(scene, cameraAim(camera, player.position, opponent.position, beamRange), audio),
+      bomb: createSpiritBomb(scene, camera, ambient, sun, cameraAim(camera, player.position, opponent.position, spirit.range), audio),
+    } satisfies Record<string, ThreatSource> : null;
+    const volley = equipped?.volley;
+    const beam = equipped?.beam;
+    const bomb = equipped?.bomb;
+    const dodge = mode === 'ai' ? createDodge(difficulty === 'easy', Object.values(equipped ?? {})) : null;
     const beamArms = beam ? [-1, 1].map(() => makePunchArm(playerKind)) : [];
     beamArms.forEach(arm => player.add(arm));
-    const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim, audio, true) : null;
+    const aiVolley = mode === 'ai' && aiKind === 'goku' ? createVolley(scene, bot.aim, audio.opponent, true) : null;
+    const aiBeam = aiVolley ? createBeam(scene, bot.aim, audio.opponent) : null;
+    const aiBomb = aiVolley ? createSpiritBomb(scene, camera, ambient, sun, bot.aim, audio.opponent) : null;
+    const aiBeamArms = aiBeam ? [-1, 1].map(() => makePunchArm(aiKind)) : [];
+    aiBeamArms.forEach(arm => opponent.add(arm));
+    const aiSkills = [aiVolley, aiBeam, aiBomb].filter(skill => skill !== null);
+    const casting = () => aiVolley?.firing() || aiBeam?.firing() || aiBomb?.charging();
+    let nextSkill = Math.floor(Math.random() * aiSkills.length);
     let aiCastAt = performance.now() + (difficulty === 'easy' ? 1400 : 950);
     let playerStunnedUntil = 0;
     let stunnedUntil = 0;
     const keys = new Set<string>(); const clock = new THREE.Clock();
     let yaw = 0; let pitch = .45; let playerFacing = 0; let attackCooldown = 0; let aiAttackCooldown = 0; let dashCooldown = 0; let dashTime = 0; let jumpVelocity = 0; let attackFlash = 0; let playerHitReact = 0; let opponentHitReact = 0; let punchSequence = 0; let aiPunchSequence = 0; let publishAt = 0; let animationId = 0;
     const swings: PunchSwing[] = []; const effects: CombatEffect[] = [];
-    const stats = difficulty === 'easy' ? { speed: 2.8, damage: 12, cooldown: 1.35 } : { speed: 3.7, damage: 18, cooldown: .95 };
+    const stats = difficulty === 'easy' ? { trainingSpeed: 2.8, damage: 12, cooldown: 1.35 } : { trainingSpeed: 3.7, damage: 18, cooldown: .95 };
     const makeSwing = (arms: THREE.Group[], sequence: number, startedAt: number) => {
       const sideIndex = sequence % 2; const side = sideIndex === 0 ? -1 : 1;
       const arm = arms[sideIndex];
@@ -313,7 +326,7 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
     };
     const animate = () => {
       const dt = Math.min(clock.getDelta(), .04); const now = performance.now();
-      attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); dashTime = Math.max(0, dashTime - dt); attackFlash = Math.max(0, attackFlash - dt); playerHitReact = Math.max(0, playerHitReact - dt); opponentHitReact = Math.max(0, opponentHitReact - dt);
+      attackCooldown = Math.max(0, attackCooldown - dt); aiAttackCooldown = Math.max(0, aiAttackCooldown - dt); dashCooldown = Math.max(0, dashCooldown - dt); attackFlash = Math.max(0, attackFlash - dt); playerHitReact = Math.max(0, playerHitReact - dt); opponentHitReact = Math.max(0, opponentHitReact - dt);
       for (let i = swings.length - 1; i >= 0; i--) {
         const swing = swings[i]; const progress = Math.min(1, (now - swing.startedAt) / 430);
         const power = progress < .2 ? progress / .2 : progress < .48 ? 1 : (1 - progress) / .52;
@@ -352,10 +365,19 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       syncCamera();
       if (aiVolley && now >= stunnedUntil && !game.current.winner) {
         bot.track(dt);
-        if (!dodge?.active && now >= aiCastAt && aiVolley.remaining(now) === 0 && player.position.distanceTo(opponent.position) < 32) {
-          aiVolley.cast(now);
-          aiCastAt = now + (difficulty === 'easy' ? 4500 : 3000);
-          aiAttackCooldown = Math.max(aiAttackCooldown, .75);
+        if (!dodge?.active && !casting() && now >= aiCastAt) {
+          const distance = player.position.distanceTo(opponent.position);
+          for (let i = 0; i < aiSkills.length; i++) {
+            const slot = (nextSkill + i) % aiSkills.length;
+            const skill = aiSkills[slot];
+            const range = skill === aiVolley ? ki.range : skill === aiBeam ? ray.range : spirit.range;
+            if (distance > range || skill.remaining(now) > 0) continue;
+            skill.cast(now);
+            nextSkill = (slot + 1) % aiSkills.length;
+            aiCastAt = now + (difficulty === 'easy' ? 4500 : 3000);
+            aiAttackCooldown = Math.max(aiAttackCooldown, .75);
+            break;
+          }
         }
       }
       const applyBlast = (toPlayer: boolean, damage = ki.damage) => (point: THREE.Vector3, direction: THREE.Vector3) => {
@@ -395,9 +417,10 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
           const targetFacing = Math.atan2(moveX, moveZ);
           const turnDelta = Math.atan2(Math.sin(targetFacing - playerFacing), Math.cos(targetFacing - playerFacing));
           playerFacing += turnDelta * (1 - Math.exp(-13 * dt));
-          const speed = (dashTime > 0 ? DASH_SPEED_METERS_PER_SECOND : RUN_SPEED_METERS_PER_SECOND) * WORLD_UNITS_PER_METER;
-          player.position.x += moveX / length * speed * dt; player.position.z += moveZ / length * speed * dt;
+          const travel = movementDistance(dt, dashTime) * WORLD_UNITS_PER_METER;
+          player.position.x += moveX / length * travel; player.position.z += moveZ / length * travel;
         }
+        dashTime = Math.max(0, dashTime - dt);
         player.position.x = THREE.MathUtils.clamp(player.position.x, -68, 68); player.position.z = THREE.MathUtils.clamp(player.position.z, -68, 68);
         if (volley?.firing() || beam?.firing() || bomb?.charging()) playerFacing = yaw;
         player.rotation.y = playerFacing;
@@ -405,12 +428,12 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
         playerAura.material.opacity = .2 + (dashTime > 0 ? .45 : Math.sin(now * .004) * .08);
         opponent.rotation.y = Math.atan2(player.position.x - opponent.position.x, player.position.z - opponent.position.z);
         const delta = player.position.clone().sub(opponent.position); delta.y = 0; const distance = delta.length();
-        const evasion = volley && dodge?.update(dt, opponent.position, volley, now < stunnedUntil);
-        if (evasion !== 'jump') opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
+        const evasion = dodge?.update(dt, now, opponent.position, now < stunnedUntil);
+        opponent.position.y = Math.sin(now * .0022) * .025 + opponentHitReact * .13;
         aiAura.material.opacity = evasion === 'dash' ? .85 : .32;
-        const aiSpeed = mode === 'training' ? stats.speed * .62 : stats.speed;
-        if (!evasion && now >= stunnedUntil && !aiVolley?.firing() && distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(aiSpeed * dt)); }
-        else if (!evasion && now >= stunnedUntil && player.position.distanceTo(opponent.position) <= 2.25 && !aiVolley?.firing() && mode === 'ai' && aiAttackCooldown <= 0) {
+        const stride = mode === 'training' ? stats.trainingSpeed * .62 * dt : movementDistance(dt, 0) * WORLD_UNITS_PER_METER;
+        if (!evasion && now >= stunnedUntil && distance > (mode === 'training' ? 3.5 : 2.25)) { opponent.position.add(delta.normalize().multiplyScalar(stride)); }
+        else if (!evasion && now >= stunnedUntil && player.position.distanceTo(opponent.position) <= 2.25 && !casting() && mode === 'ai' && aiAttackCooldown <= 0) {
           aiAttackCooldown = stats.cooldown;
           game.current.playerHp = Math.max(0, game.current.playerHp - stats.damage);
           const now = performance.now(); makeSwing(opponentArms, aiPunchSequence, now); aiPunchSequence++;
@@ -424,10 +447,13 @@ function Arena({ map, mode, difficulty, playerKind, aiKind, onExit, onRestart }:
       syncCamera();
       beam?.update(now, player.position, opponent.position, !!game.current.winner, applyBlast(false, ray.damage));
       bomb?.update(now, player.position, opponent.position, !!game.current.winner, applyBlast(false, spirit.damage));
+      aiBeam?.update(now, opponent.position, player.position, !!game.current.winner, applyBlast(true, ray.damage));
+      aiBomb?.update(now, opponent.position, player.position, !!game.current.winner, applyBlast(true, spirit.damage));
       const playerPose = Math.sin(now * .012) * .025; player.rotation.x = attackFlash > 0 ? -.08 : playerPose;
       player.scale.setScalar(1 + playerHitReact * .34); opponent.scale.setScalar(1 + opponentHitReact * .38);
       playerFlash.opacity = Math.min(playerFlash.opacity, playerHitReact * 2.2); opponentFlash.opacity = Math.min(opponentFlash.opacity, opponentHitReact * 2.2);
       beam?.react(now, camera, player, opponent, beamArms);
+      aiBeam?.react(now, camera, opponent, player, aiBeamArms);
       renderer.render(scene, camera);
       if (now > publishAt) { publishAt = now + 90; if (bomb) setBombTime(Math.ceil(bomb.remaining(now) / 100) / 10); if (beam) setBeamTime(Math.ceil(beam.remaining(now) / 100) / 10); if (volley) setKiTime(Math.ceil(volley.remaining(now) / 100) / 10); setHealth({ player: game.current.playerHp, ai: game.current.aiHp }); }
       animationId = requestAnimationFrame(animate);

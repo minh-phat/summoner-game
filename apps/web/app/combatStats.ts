@@ -18,3 +18,9 @@ export const characterInfo: Record<CharacterKind, { name: string; title: string;
   naruto: { name: 'Naruto', title: 'Nhẫn giả Lá', color: '#f59b2a', emoji: '🍥' },
   goku: { name: 'Songoku', title: 'Chiến binh Saiyan', color: '#5d8cff', emoji: '☄️' },
 };
+
+// Integrate the last partial dash frame at run speed for both controllers.
+export function movementDistance(dt: number, dashLeft: number) {
+  const sprint = Math.min(dt, dashLeft);
+  return sprint * DASH_SPEED_METERS_PER_SECOND + (dt - sprint) * RUN_SPEED_METERS_PER_SECOND;
+}
